@@ -76,9 +76,11 @@ class MarketDataController extends Controller
         $regions = Location::query()->select('state')->whereNotNull('state')->distinct()->orderBy('state')->pluck('state');
         $sources = MarketData::approved()->whereNotNull('source')->where('source', '!=', '')->distinct()->orderBy('source')->pluck('source');
 
-        $yearExpr = DB::getDriverName() === 'sqlite'
-            ? "strftime('%Y', data_date)"
-            : 'YEAR(data_date)';
+        $yearExpr = match (DB::getDriverName()) {
+            'sqlite' => "strftime('%Y', data_date)",
+            'pgsql' => 'EXTRACT(YEAR FROM data_date)',
+            default => 'YEAR(data_date)',
+        };
         $years = MarketData::query()
             ->whereNotNull('data_date')
             ->selectRaw("DISTINCT {$yearExpr} as year")
