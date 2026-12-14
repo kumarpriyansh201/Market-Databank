@@ -1,0 +1,5 @@
+# Gitleaks v8.24.2 generic-api-key false positives on intentionally blank
+# DB_PASSWORD values in sanitized environment templates. Exact commit
+# fingerprints only; new content at these paths is still scanned.
+8474357863c0aee2d46af778d887b21be3aec622:.env.render.example:generic-api-key:18
+bd46a0792577197deb67c338e71d9cce3304326b:.env.production.example:generic-api-key:22
