@@ -171,6 +171,7 @@ jobs:
       - name: Verify container under Render-like constraints
         env:
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          SESSION_COOKIE: market-databank_session
         run: |
           docker run --detach --name market-databank-render-ci \
             --network host --memory 512m --memory-swap 512m \
@@ -182,6 +183,7 @@ jobs:
             --env DB_DATABASE=market_databank_test --env DB_USERNAME=postgres --env DB_PASSWORD=postgres \
             --env DB_SSLMODE=disable --env DB_CHARSET=utf8 \
             --env SESSION_DRIVER=database --env SESSION_ENCRYPT=true --env SESSION_SECURE_COOKIE=true \
+            --env SESSION_COOKIE="$SESSION_COOKIE" \
             --env CACHE_STORE=database --env QUEUE_CONNECTION=sync --env LOG_CHANNEL=stderr \
             --env HOSTED_DEMO_MODE=true --env HOSTED_DEMO_EMAIL_ENABLED=false \
             --env HOSTED_DEMO_UPLOADS_ENABLED=false --env HOSTED_DEMO_SCHEDULING_ENABLED=false \
@@ -202,23 +204,59 @@ jobs:
             exit "$result"
           }
           trap cleanup_container EXIT
+          fail_assertion() {
+            echo "FAILED ASSERTION: $1" >&2
+            exit 1
+          }
           for attempt in $(seq 1 45); do
             if curl --fail --silent http://127.0.0.1:10000/up >/dev/null; then break; fi
-            if [ "$attempt" -eq 45 ]; then echo 'Container /up health endpoint did not return HTTP 200 before timeout.' >&2; exit 1; fi
+            if [ "$attempt" -eq 45 ]; then fail_assertion 'GET /up did not return HTTP 200 before timeout.'; fi
             sleep 2
           done
-          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:10000/up)" = 200
-          curl --silent --dump-header /tmp/market-databank-login-headers.txt \
-            --header 'X-Forwarded-Proto: http' http://127.0.0.1:10000/login >/dev/null
-          grep -Eiq '^set-cookie: .*laravel_session=.*;.*secure' /tmp/market-databank-login-headers.txt
-          if docker exec market-databank-render-ci php artisan markets:sync >/tmp/market-databank-disabled-feed.txt 2>&1; then
-            echo 'Hosted demo unexpectedly allowed market synchronization.' >&2; exit 1
+          up_status="$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:10000/up)" \
+            || fail_assertion 'Could not read HTTP status from GET /up.'
+          [ "$up_status" = 200 ] || fail_assertion "GET /up returned HTTP ${up_status}; expected HTTP 200."
+          login_status="$(curl --silent --show-error --dump-header /tmp/market-databank-login-headers.txt \
+            --output /dev/null --write-out '%{http_code}' \
+            --header 'X-Forwarded-Proto: http' http://127.0.0.1:10000/login)" \
+            || fail_assertion 'GET /login failed before an HTTP response was received.'
+          [ "$login_status" = 200 ] || fail_assertion "GET /login returned HTTP ${login_status}; expected HTTP 200."
+          if ! awk -F';' -v cookie="$SESSION_COOKIE" '
+            function trim(value) {
+              gsub(/^[[:space:]]+|[[:space:][:cntrl:]]+$/, "", value)
+              return value
+            }
+            tolower(trim($1)) ~ "^set-cookie:[[:space:]]*" tolower(cookie) "=" {
+              for (i = 2; i <= NF; i++) {
+                if (tolower(trim($i)) == "secure") secure = 1
+                if (tolower(trim($i)) == "httponly") http_only = 1
+                if (tolower(trim($i)) == "samesite=lax") same_site = 1
+              }
+            }
+            END { exit !(secure && http_only && same_site) }
+          ' /tmp/market-databank-login-headers.txt; then
+            fail_assertion 'GET /login did not set the configured session cookie with Secure, HttpOnly, and SameSite=Lax; cookie values are intentionally not logged.'
           fi
-          grep -q 'External market feeds are disabled in hosted demo mode' /tmp/market-databank-disabled-feed.txt
-          docker exec market-databank-render-ci php artisan schedule:list | tee /tmp/market-databank-schedule.txt
-          grep -q 'No scheduled tasks have been defined' /tmp/market-databank-schedule.txt
-          test "$(docker inspect --format '{{.HostConfig.Memory}}' market-databank-render-ci)" = 536870912
-          test "$(docker inspect --format '{{.State.OOMKilled}}' market-databank-render-ci)" = false
-          docker stats --no-stream --format '{{.MemUsage}}' market-databank-render-ci
+          if docker exec market-databank-render-ci php artisan markets:sync >/tmp/market-databank-disabled-feed.txt 2>&1; then
+            fail_assertion 'Hosted demo unexpectedly allowed market synchronization.'
+          fi
+          if ! grep -q 'External market feeds are disabled in hosted demo mode' /tmp/market-databank-disabled-feed.txt; then
+            fail_assertion 'Market-sync command did not return the expected hosted-demo-disabled response.'
+          fi
+          if ! docker exec market-databank-render-ci php artisan schedule:list >/tmp/market-databank-schedule.txt 2>&1; then
+            fail_assertion 'Could not inspect the hosted-demo scheduler configuration.'
+          fi
+          if ! grep -q 'No scheduled tasks have been defined' /tmp/market-databank-schedule.txt; then
+            fail_assertion 'Hosted-demo scheduler unexpectedly contains scheduled tasks.'
+          fi
+          memory_limit="$(docker inspect --format '{{.HostConfig.Memory}}' market-databank-render-ci)" \
+            || fail_assertion 'Could not inspect the container memory limit.'
+          [ "$memory_limit" = 536870912 ] || fail_assertion "Container memory limit is ${memory_limit} bytes; expected 536870912 bytes (512 MiB)."
+          oom_killed="$(docker inspect --format '{{.State.OOMKilled}}' market-databank-render-ci)" \
+            || fail_assertion 'Could not inspect container OOM status.'
+          [ "$oom_killed" = false ] || fail_assertion 'Container was OOM-killed under the 512 MiB limit.'
+          if ! docker stats --no-stream --format '{{.MemUsage}}' market-databank-render-ci; then
+            fail_assertion 'Could not read container memory usage under the 512 MiB limit.'
+          fi
       - name: Verify MariaDB and repository diff remain untouched by CI setup
         run: git diff --check
