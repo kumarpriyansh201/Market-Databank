@@ -58,6 +58,8 @@ jobs:
         run: |
           composer audit --no-dev
           npm audit --omit=dev
+      - name: Build Render image
+        run: docker build --file Dockerfile.render --tag market-databank-render-ci .
       - name: Verify migration sequence on disposable PostgreSQL
         env:
           DB_CONNECTION: pgsql
@@ -89,7 +91,43 @@ jobs:
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
           CACHE_STORE: database
           SESSION_DRIVER: database
-        run: vendor/bin/phpunit --configuration=phpunit.pgsql.xml
+        run: |
+          set +e
+          vendor/bin/phpunit --configuration=phpunit.pgsql.xml --log-junit=/tmp/market-databank-pg-tests.xml
+          test_status=$?
+          set -e
+          if [ "$test_status" -ne 0 ] && [ -f /tmp/market-databank-pg-tests.xml ]; then
+            php <<'PHP'
+          <?php
+          $xml = simplexml_load_file('/tmp/market-databank-pg-tests.xml');
+          if ($xml === false) {
+              fwrite(STDERR, "::error title=PostgreSQL test failure::Could not parse PHPUnit's sanitized JUnit summary.\n");
+              exit(0);
+          }
+          $failed = 0;
+          foreach ($xml->xpath('//testcase') as $case) {
+              $failureNodes = $case->failure;
+              if (count($failureNodes) === 0) {
+                  $failureNodes = $case->error;
+              }
+              if (count($failureNodes) === 0) {
+                  continue;
+              }
+              $failed++;
+              $failure = $failureNodes[0];
+              $class = preg_replace('/[^A-Za-z0-9_\\\\]/', '', (string) $case['class']);
+              $name = preg_replace('/[^A-Za-z0-9_:\\-]/', '', (string) $case['name']);
+              $type = preg_replace('/[^A-Za-z0-9_\\\\]/', '', (string) $failure['type']);
+              $summary = $class.'::'.$name.' ('.$type.')';
+              fwrite(STDERR, "::error title=PostgreSQL test failure::$summary\n");
+              file_put_contents(getenv('GITHUB_STEP_SUMMARY'), '- `'.$summary."`\n", FILE_APPEND);
+          }
+          if ($failed === 0) {
+              fwrite(STDERR, "::error title=PostgreSQL test failure::PHPUnit exited nonzero without a testcase-level failure record.\n");
+          }
+          PHP
+          fi
+          exit "$test_status"
       - name: Seed only deterministic synthetic hosted-demo records
         env:
           DB_CONNECTION: pgsql
@@ -112,7 +150,6 @@ jobs:
         env:
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
         run: |
-          docker build --file Dockerfile.render --tag market-databank-render-ci .
           docker run --detach --name market-databank-render-ci \
             --network host --memory 512m --memory-swap 512m \
             --env APP_KEY="$APP_KEY" \
