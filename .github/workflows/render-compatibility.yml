@@ -60,6 +60,26 @@ jobs:
           npm audit --omit=dev
       - name: Build Render image
         run: docker build --file Dockerfile.render --tag market-databank-render-ci .
+      - name: Validate runtime permissions and generated Nginx configuration
+        env:
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          APP_URL: https://market-databank-ci.example.test
+          APP_DEBUG: 'false'
+          PORT: '10000'
+        run: |
+          docker run --rm --entrypoint /bin/sh market-databank-render-ci -ec '
+            test "$(id -u)" = 10001
+            for path in /tmp/nginx /tmp/runtime /tmp/nginx/client_body /tmp/nginx/proxy /tmp/nginx/fastcgi /tmp/nginx/uwsgi /tmp/nginx/scgi /var/www/html/storage /var/www/html/bootstrap/cache; do
+              test -d "$path" && test -w "$path"
+            done
+            test "$(stat -c %a /tmp/nginx)" = 700
+            test "$(stat -c %a /tmp/runtime)" = 700
+            test -r /etc/nginx/fastcgi_params
+          '
+          docker run --rm \
+            --env APP_KEY="$APP_KEY" --env APP_URL="$APP_URL" \
+            --env APP_DEBUG="$APP_DEBUG" --env PORT="$PORT" \
+            market-databank-render-ci validate
       - name: Verify migration sequence on disposable PostgreSQL
         env:
           DB_CONNECTION: pgsql

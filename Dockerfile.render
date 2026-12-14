@@ -36,11 +36,16 @@ RUN composer dump-autoload --no-dev --classmap-authoritative --no-interaction \
     && php artisan storage:link \
     && composer check-platform-reqs --no-dev \
     && mkdir -p storage/app/private storage/app/public storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+    && mkdir -p /tmp/nginx/client_body /tmp/nginx/proxy /tmp/nginx/fastcgi /tmp/nginx/uwsgi /tmp/nginx/scgi /tmp/runtime \
     && chown -R app:app storage bootstrap/cache public/storage \
+    && chown -R app:app /tmp/nginx /tmp/runtime \
+    && chmod 0700 /tmp/nginx /tmp/runtime \
+    && chmod -R 0700 /tmp/nginx /tmp/runtime \
     && chmod -R u=rwX,g=rX,o= storage bootstrap/cache \
     && chmod o+x storage storage/app \
     && chmod -R u=rwX,go=rX storage/app/public \
     && chmod 0555 /usr/local/bin/render-entrypoint \
+    && for path in /tmp/nginx /tmp/runtime /tmp/nginx/client_body /tmp/nginx/proxy /tmp/nginx/fastcgi /tmp/nginx/uwsgi /tmp/nginx/scgi storage bootstrap/cache; do test -d "$path" && test -w "$path"; done \
     && rm -f /usr/local/bin/composer
 
 USER app:app

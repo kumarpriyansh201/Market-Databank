@@ -46,7 +46,6 @@ if [ "$port" -lt 1024 ] || [ "$port" -gt 65535 ]; then
     exit 1
 fi
 
-mkdir -p /tmp/nginx/client_temp /tmp/nginx/fastcgi_temp
 sed "s/\${PORT}/$port/g" /etc/nginx/render.conf.template > /tmp/nginx.conf
 php artisan config:cache
 
@@ -58,4 +57,7 @@ if [ "${1:-}" = "artisan" ]; then
 fi
 
 nginx -t -c /tmp/nginx.conf
+if [ "${1:-}" = "validate" ]; then
+    exit 0
+fi
 exec /usr/bin/supervisord -n -c /etc/supervisor/conf.d/render.conf
