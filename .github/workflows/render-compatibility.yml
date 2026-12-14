@@ -167,10 +167,24 @@ jobs:
             --env HOSTED_DEMO_UPLOADS_ENABLED=false --env HOSTED_DEMO_SCHEDULING_ENABLED=false \
             --env HOSTED_DEMO_MARKET_FEEDS_ENABLED=false --env HOSTED_DEMO_AI_ENABLED=false \
             market-databank-render-ci
-          trap 'docker logs market-databank-render-ci >/dev/null 2>&1 || true; docker rm -f market-databank-render-ci >/dev/null 2>&1 || true' EXIT
+          cleanup_container() {
+            result=$?
+            trap - EXIT
+            if [ "$result" -ne 0 ]; then
+              echo 'Sanitized container logs (last 120 lines):' >&2
+              docker logs market-databank-render-ci 2>&1 \
+                | sed -E \
+                    -e 's/((password|passwd|secret|token|api[_-]?key|app[_-]?key)[[:space:]]*[=:][[:space:]]*)[^[:space:],;]+/\1[REDACTED]/Ig' \
+                    -e 's/(Authorization: Bearer )[A-Za-z0-9._-]+/\1[REDACTED]/Ig' \
+                | tail -n 120 || true
+            fi
+            docker rm -f market-databank-render-ci >/dev/null 2>&1 || true
+            exit "$result"
+          }
+          trap cleanup_container EXIT
           for attempt in $(seq 1 45); do
             if curl --fail --silent http://127.0.0.1:10000/up >/dev/null; then break; fi
-            if [ "$attempt" -eq 45 ]; then docker logs market-databank-render-ci; exit 1; fi
+            if [ "$attempt" -eq 45 ]; then echo 'Container /up health endpoint did not return HTTP 200 before timeout.' >&2; exit 1; fi
             sleep 2
           done
           test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:10000/up)" = 200

@@ -57,4 +57,5 @@ if [ "${1:-}" = "artisan" ]; then
     exec php artisan "$@"
 fi
 
+nginx -t -c /tmp/nginx.conf
 exec /usr/bin/supervisord -n -c /etc/supervisor/conf.d/render.conf
