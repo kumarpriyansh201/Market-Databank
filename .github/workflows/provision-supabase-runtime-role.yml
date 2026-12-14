@@ -71,25 +71,46 @@ jobs:
           server_role="$(psql -X -A -t -v ON_ERROR_STOP=1 -c 'SELECT current_user')"
           test "$server_role" = 'postgres'
           existing_role="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_roles WHERE rolname = 'market_databank_app'")"
-          test "$existing_role" = '0'
+          create_runtime_role=false
+          if [ "$existing_role" = '0' ]; then
+            create_runtime_role=true
+          elif [ "$existing_role" = '1' ]; then
+            role_attributes="$(psql -X -A -t -F '|' -v ON_ERROR_STOP=1 -c "SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls FROM pg_roles WHERE rolname = 'market_databank_app'")"
+            if [ "$role_attributes" != 't|f|f|f|f|f' ]; then
+              echo 'Existing runtime role has unexpected attributes; refusing to alter or replace it.' >&2
+              exit 1
+            fi
+            role_memberships="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_auth_members WHERE member = (SELECT oid FROM pg_roles WHERE rolname = 'market_databank_app')")"
+            if [ "$role_memberships" != '0' ]; then
+              echo 'Existing runtime role has role memberships; refusing to alter or replace it.' >&2
+              exit 1
+            fi
+            echo 'A least-privilege partial runtime role already exists; preserving it and resuming grants only.'
+          else
+            echo 'Could not safely determine runtime role state; refusing to alter or replace it.' >&2
+            exit 1
+          fi
           public_relations="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r','p','v','m','S','f')")"
           test "$public_relations" = '0'
           echo 'Target database identity verified; no schema or records were changed before this point.'
           # Build SQL in memory and pipe directly to psql. Password is SQL-escaped,
           # never placed in workflow output, command arguments, or an artifact.
-          python3 - <<'PY' | psql -X --no-psqlrc -q -v ON_ERROR_STOP=1
+          CREATE_RUNTIME_ROLE="$create_runtime_role" python3 - <<'PY' | psql -X --no-psqlrc -q -v ON_ERROR_STOP=1
           import os, sys
-          password = os.environ['RUNTIME_ROLE_PASSWORD'].replace("'", "''")
-          sql = f"""
+          sql = ""
+          if os.environ['CREATE_RUNTIME_ROLE'] == 'true':
+              password = os.environ['RUNTIME_ROLE_PASSWORD'].replace("'", "''")
+              sql += f"""
           DO $provision$
           BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'market_databank_app') THEN
-              RAISE EXCEPTION 'Runtime role already exists; refusing to alter credentials or grants.';
+              RAISE EXCEPTION 'Runtime role appeared during provisioning; refusing to alter or replace it.';
             END IF;
-            EXECUTE format('CREATE ROLE market_databank_app LOGIN PASSWORD %L', '{password}');
+            EXECUTE format('CREATE ROLE market_databank_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L', '{password}');
           END
           $provision$;
-          ALTER ROLE market_databank_app NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+              """
+          sql += """
           GRANT CONNECT ON DATABASE postgres TO market_databank_app;
           GRANT USAGE ON SCHEMA public TO market_databank_app;
           GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO market_databank_app;
