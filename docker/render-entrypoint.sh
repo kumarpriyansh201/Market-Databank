@@ -16,6 +16,22 @@ if [ "${APP_DEBUG:-false}" != "false" ]; then
     exit 1
 fi
 
+# Use Supabase's database CA rather than assuming the pooler CA is in the
+# container's generic system trust bundle. Keep the file private and fail closed.
+if [ -z "${SUPABASE_DB_CA_CERT_BASE64:-}" ]; then
+    echo "SUPABASE_DB_CA_CERT_BASE64 must contain the Supabase database CA certificate." >&2
+    exit 1
+fi
+printf '%s' "$SUPABASE_DB_CA_CERT_BASE64" | base64 --decode > /tmp/runtime/supabase-ca.crt
+unset SUPABASE_DB_CA_CERT_BASE64
+chmod 0600 /tmp/runtime/supabase-ca.crt
+if ! openssl x509 -in /tmp/runtime/supabase-ca.crt -noout >/dev/null 2>&1; then
+    rm -f /tmp/runtime/supabase-ca.crt
+    echo "Supabase database CA certificate is invalid or unreadable." >&2
+    exit 1
+fi
+export DB_SSLROOTCERT=/tmp/runtime/supabase-ca.crt
+
 # This target is intentionally a constrained public demo. Runtime dashboard
 # overrides cannot accidentally turn unsupported operations back on.
 export APP_ENV=production

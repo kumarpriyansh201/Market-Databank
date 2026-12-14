@@ -9,7 +9,7 @@ ENV APP_HOME=/var/www/html PORT=10000
 WORKDIR ${APP_HOME}
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates nginx supervisor libfreetype6 libjpeg62-turbo libpng16-16 libicu72 libzip4 libpq5 \
+        ca-certificates openssl nginx supervisor libfreetype6 libjpeg62-turbo libpng16-16 libicu72 libzip4 libpq5 \
         libfreetype6-dev libjpeg62-turbo-dev libpng-dev libicu-dev libzip-dev libxml2-dev libpq-dev \
         $PHPIZE_DEPS \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \

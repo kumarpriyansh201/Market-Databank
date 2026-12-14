@@ -66,6 +66,16 @@ jobs:
       - name: Install PostgreSQL client
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends postgresql-client
 
+      - name: Install protected Supabase database CA for strict TLS verification
+        env:
+          SUPABASE_DB_CA_CERT_BASE64: ${{ secrets.SUPABASE_DB_CA_CERT_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$SUPABASE_DB_CA_CERT_BASE64" || { echo 'Protected Supabase database CA secret is missing.' >&2; exit 1; }
+          printf '%s' "$SUPABASE_DB_CA_CERT_BASE64" | base64 --decode > "$RUNNER_TEMP/supabase-root-ca.crt"
+          chmod 0600 "$RUNNER_TEMP/supabase-root-ca.crt"
+          openssl x509 -in "$RUNNER_TEMP/supabase-root-ca.crt" -noout >/dev/null || { echo 'Protected Supabase database CA is not a valid X.509 certificate.' >&2; exit 1; }
+
       - name: Verify Supabase TLS target, provisioner, and runtime login
         env:
           PGHOST: ${{ secrets.SUPABASE_POOLER_HOST }}
@@ -74,7 +84,7 @@ jobs:
           PGUSER: ${{ secrets.SUPABASE_PROVISIONER_USERNAME }}
           PGPASSWORD: ${{ secrets.SUPABASE_PROVISIONER_PASSWORD }}
           PGSSLMODE: verify-full
-          PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
+          PGSSLROOTCERT: ${{ runner.temp }}/supabase-root-ca.crt
           PGCONNECT_TIMEOUT: '10'
           EXPECTED_DATABASE: ${{ vars.SUPABASE_DATABASE_NAME }}
           EXPECTED_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
@@ -125,7 +135,8 @@ jobs:
           DB_PASSWORD: ${{ secrets.SUPABASE_PROVISIONER_PASSWORD }}
           DB_CHARSET: utf8
           DB_SSLMODE: verify-full
-          PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
+          DB_SSLROOTCERT: ${{ runner.temp }}/supabase-root-ca.crt
+          PGSSLROOTCERT: ${{ runner.temp }}/supabase-root-ca.crt
           PGCONNECT_TIMEOUT: '10'
           CACHE_STORE: array
           SESSION_DRIVER: array
@@ -151,7 +162,7 @@ jobs:
           PGUSER: ${{ secrets.SUPABASE_PROVISIONER_USERNAME }}
           PGPASSWORD: ${{ secrets.SUPABASE_PROVISIONER_PASSWORD }}
           PGSSLMODE: verify-full
-          PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
+          PGSSLROOTCERT: ${{ runner.temp }}/supabase-root-ca.crt
         run: |
           set -euo pipefail
           table_gaps="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r','p') AND NOT (has_table_privilege('market_databank_app', c.oid, 'SELECT') AND has_table_privilege('market_databank_app', c.oid, 'INSERT') AND has_table_privilege('market_databank_app', c.oid, 'UPDATE') AND has_table_privilege('market_databank_app', c.oid, 'DELETE'))")"
@@ -174,7 +185,8 @@ jobs:
           DB_PASSWORD: ${{ secrets.MARKET_DATABANK_RUNTIME_DB_PASSWORD }}
           DB_CHARSET: utf8
           DB_SSLMODE: verify-full
-          PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
+          DB_SSLROOTCERT: ${{ runner.temp }}/supabase-root-ca.crt
+          PGSSLROOTCERT: ${{ runner.temp }}/supabase-root-ca.crt
           PGCONNECT_TIMEOUT: '10'
           CACHE_STORE: array
           SESSION_DRIVER: array
@@ -204,7 +216,8 @@ jobs:
           DB_PASSWORD: ${{ secrets.MARKET_DATABANK_RUNTIME_DB_PASSWORD }}
           DB_CHARSET: utf8
           DB_SSLMODE: verify-full
-          PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
+          DB_SSLROOTCERT: ${{ runner.temp }}/supabase-root-ca.crt
+          PGSSLROOTCERT: ${{ runner.temp }}/supabase-root-ca.crt
           CACHE_STORE: array
           SESSION_DRIVER: array
           FIRST_ADMIN_EMAIL: ${{ secrets.MARKET_DATABANK_FIRST_ADMIN_EMAIL }}
@@ -261,7 +274,7 @@ jobs:
           PGUSER: market_databank_app.${{ vars.SUPABASE_PROJECT_REF }}
           PGPASSWORD: ${{ secrets.MARKET_DATABANK_RUNTIME_DB_PASSWORD }}
           PGSSLMODE: verify-full
-          PGSSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
+          PGSSLROOTCERT: ${{ runner.temp }}/supabase-root-ca.crt
           PGCONNECT_TIMEOUT: '10'
         run: |
           set -euo pipefail
