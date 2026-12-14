@@ -10,27 +10,36 @@ use App\Models\MarketData;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Str;
+use RuntimeException;
 
 class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        // Create Admin
-        User::updateOrCreate(['email' => 'admin@market.com'], [
-            'name' => 'Admin User',
-            'password' => Hash::make('password'),
+        if (app()->environment('production')) {
+            throw new RuntimeException('The development/demo DatabaseSeeder is disabled in production. Provision production users through an approved secure process.');
+        }
+
+        // Development-only demo accounts use unpredictable, unshared credentials.
+        // They are not usable as documented sample logins and the production guard above blocks this seeder.
+        $admin = User::create([
+            'name' => 'Demo Admin',
+            'email' => 'demo-admin-'.Str::uuid().'@example.test',
+            'password' => Hash::make(Str::random(64)),
             'role' => 'admin',
             'is_active' => true,
+            'email_verified_at' => now(),
         ]);
 
-        // Create standard user account
-        User::updateOrCreate(['email' => 'user@market.com'], [
-            'name' => 'Platform User',
-            'password' => Hash::make('password'),
+        $user = User::create([
+            'name' => 'Demo Viewer',
+            'email' => 'demo-viewer-'.Str::uuid().'@example.test',
+            'password' => Hash::make(Str::random(64)),
             'role' => 'viewer',
             'is_active' => true,
+            'email_verified_at' => now(),
         ]);
-
         // Categories
         $categories = [
             ['name' => 'Economy', 'slug' => 'economy', 'icon' => 'fas fa-chart-line', 'description' => 'GDP, inflation, trade and macro indicators'],
@@ -81,7 +90,6 @@ class DatabaseSeeder extends Seeder
         }
 
         // Sample Market Data
-        $user = User::where('email', 'user@market.com')->first();
         $admin = User::where('role', 'admin')->first();
         $productIds = Product::pluck('id')->all();
         $locationIds = Location::pluck('id')->all();
@@ -108,5 +116,8 @@ class DatabaseSeeder extends Seeder
                 'approved_at' => rand(0, 1) ? now()->subDays(rand(0, 30)) : null,
             ]);
         }
+
+        $this->call(MarketCatalogueSeeder::class);
+        $this->call(AiProviderSeeder::class);
     }
 }

@@ -65,7 +65,7 @@
         <div class="row g-3">
             @forelse($trendingProducts as $item)
                 <div class="col-md-4 col-sm-6">
-                    <div style="background:var(--gray-50);border-radius:10px;padding:1.25rem;border:1px solid var(--gray-200);transition:all 0.2s;" onmouseover="this.style.transform='translateY(-2px)';this.style.boxShadow='0 4px 15px rgba(0,0,0,0.08)'" onmouseout="this.style.transform='none';this.style.boxShadow='none'">
+                    <div style="background:var(--gray-50);border-radius:10px;padding:1.25rem;border:1px solid var(--gray-200);transition:all 0.2s;">
                         <div class="d-flex justify-content-between align-items-center mb-2">
                             <h6 style="font-weight:600;margin:0;color:var(--gray-900);">{{ $item->product->name ?? 'N/A' }}</h6>
                             <span class="badge-modern badge-info">{{ $item->data_count }} entries</span>

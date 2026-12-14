@@ -27,8 +27,9 @@
                         <div class="col-md-6">
                             <label class="form-label">Role *</label>
                             <select name="role" class="form-select" required>
-                                <option value="admin" {{ $user->role=='admin'?'selected':'' }}>Admin</option>
-                                <option value="user" {{ $user->role!='admin'?'selected':'' }}>User</option>
+                                <option value="admin" {{ old('role', $user->role) == 'admin' ? 'selected' : '' }}>Admin</option>
+                                <option value="contributor" {{ old('role', $user->role) == 'contributor' ? 'selected' : '' }}>Contributor</option>
+                                <option value="user" {{ !in_array(old('role', $user->role), ['admin', 'contributor'], true) ? 'selected' : '' }}>User</option>
                             </select>
                         </div>
                         <div class="col-md-6 d-flex align-items-end">
@@ -57,7 +58,7 @@
                     </div>
                 @endif
                 <h5>{{ $user->name }}</h5>
-                <p class="text-muted">{{ $user->email }}</p>
+                <p class="text-muted text-break">{{ $user->email }}</p>
                 <p><span class="badge-modern badge-primary">{{ $user->roleLabel() }}</span></p>
                 <small class="text-muted">Joined {{ $user->created_at->format('M d, Y') }}</small>
             </div>

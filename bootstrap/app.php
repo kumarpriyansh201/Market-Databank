@@ -12,10 +12,20 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->trustProxies(
+            headers: Request::HEADER_X_FORWARDED_FOR
+                | Request::HEADER_X_FORWARDED_PORT
+                | Request::HEADER_X_FORWARDED_PROTO,
+        );
+
+        $middleware->prependToGroup('web', \App\Http\Middleware\SecurityHeadersMiddleware::class);
+        $middleware->appendToGroup('web', \App\Http\Middleware\EnsureUserIsActive::class);
+
         $middleware->alias([
             'role' => \App\Http\Middleware\RoleMiddleware::class,
             'isUser' => \App\Http\Middleware\IsUserMiddleware::class,
             'isContributor' => \App\Http\Middleware\IsContributorMiddleware::class,
+            'active' => \App\Http\Middleware\EnsureUserIsActive::class,
         ]);
 
         $middleware->redirectGuestsTo(function (Request $request): string {
@@ -33,5 +43,11 @@ return Application::configure(basePath: dirname(__DIR__))
         });
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        $exceptions->render(function (\Illuminate\Routing\Exceptions\InvalidSignatureException $e, Request $request) {
+            if ($request->routeIs('verification.verify')) {
+                return redirect()
+                    ->route('verification.notice')
+                    ->withErrors(['verification' => 'This verification link is invalid or has expired. Please request a new verification email.']);
+            }
+        });
     })->create();

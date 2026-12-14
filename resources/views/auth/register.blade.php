@@ -4,16 +4,18 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Register - Market Databank</title>
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <style>
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
+
+
+
+    <style nonce="@cspNonce">
         * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: 'Manrope', sans-serif; min-height: 100vh; display: flex; }
+        body { font-family: 'Manrope Variable', sans-serif; min-height: 100vh; display: flex; }
         .auth-left {
             flex: 1;
-            background: linear-gradient(145deg, #0f172a 0%, #134e4a 45%, #0d9488 100%);
+            background:
+                linear-gradient(155deg, rgba(15, 23, 42, 0.86) 0%, rgba(19, 78, 74, 0.78) 55%, rgba(13, 148, 136, 0.68) 100%),
+                url('/images/market-databank/auth-research-panel.webp') center/cover no-repeat;
             color: white;
             display: flex;
             align-items: center;
@@ -33,7 +35,7 @@
             border-radius: 50%;
         }
         .auth-left-content { position: relative; z-index: 1; max-width: 420px; }
-        .auth-left-content h1 { font-family: 'Space Grotesk', sans-serif; font-size: 2.5rem; font-weight: 700; margin-bottom: 1rem; }
+        .auth-left-content h1 { font-family: 'Space Grotesk Variable', sans-serif; font-size: 2.5rem; font-weight: 700; margin-bottom: 1rem; }
         .auth-left-content p { font-size: 1.05rem; color: rgba(255,255,255,0.8); line-height: 1.7; }
         .role-card {
             background: rgba(255,255,255,0.1);
@@ -74,8 +76,8 @@
             display: flex; align-items: center; justify-content: center;
             color: white; font-size: 1.1rem;
         }
-        .auth-form-container .brand h4 { font-family: 'Space Grotesk', sans-serif; font-weight: 700; color: #1f2937; margin: 0; }
-        .auth-form-container h2 { font-family: 'Space Grotesk', sans-serif; font-weight: 700; color: #1f2937; font-size: 1.5rem; }
+        .auth-form-container .brand h4 { font-family: 'Space Grotesk Variable', sans-serif; font-weight: 700; color: #1f2937; margin: 0; }
+        .auth-form-container h2 { font-family: 'Space Grotesk Variable', sans-serif; font-weight: 700; color: #1f2937; font-size: 1.5rem; }
         .auth-form-container .subtitle { color: #64748b; font-size: 0.9rem; margin-top: 0.25rem; margin-bottom: 1.5rem; }
 
         .form-floating > .form-control, .form-floating > .form-select {
@@ -83,6 +85,21 @@
             border-radius: 10px;
             font-size: 0.9rem;
         }
+        .form-floating > .form-select {
+            height: calc(3.5rem + 2px);
+            padding-right: 2.25rem;
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23475569' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e");
+            background-repeat: no-repeat;
+            background-position: right 0.75rem center;
+            background-size: 14px 10px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        select::picker-icon, select::-ms-expand { display: none; }
         .form-floating > .form-control:focus, .form-floating > .form-select:focus {
             border-color: #0d9488;
             box-shadow: 0 0 0 3px rgba(13,148,136,0.14);
@@ -128,12 +145,36 @@
             box-shadow: 0 12px 26px rgba(15,118,110,0.35);
             color: white;
         }
+        .btn-google-login {
+            width: 100%;
+            border: 1px solid #dbe2ea;
+            border-radius: 10px;
+            min-height: 44px;
+            background: #ffffff;
+            color: #334155;
+            font-weight: 600;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .btn-google-login:hover {
+            border-color: #cbd5e1;
+            background: #f8fafc;
+            color: #334155;
+        }
+        .auth-divider {
+            text-align: center;
+            color: #64748b;
+            margin: 0.7rem 0 0.9rem;
+        }
         .auth-link { color: #0f766e; text-decoration: none; font-weight: 600; }
         .auth-link:hover { text-decoration: underline; }
+        a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #0d9488; outline-offset: 2px; }
 
-        @media (max-width: 768px) {
+        @media (max-width: 991.98px) {
             .auth-left { display: none; }
-            .auth-right { padding: 2rem; }
+            .auth-right { padding: 1.5rem 1rem; }
         }
     </style>
 </head>
@@ -159,6 +200,11 @@
             <h2>Create Account</h2>
             <p class="subtitle">Fill in your details to get started</p>
 
+            <a href="{{ route('auth.google.redirect') }}" class="btn-google-login mb-2">
+                <i class="fab fa-google me-2" style="color:#ea4335"></i> Continue with Google
+            </a>
+            <div class="auth-divider">or</div>
+
             @if($errors->any())
                 <div class="alert alert-danger py-2 px-3" style="border-radius:10px;font-size:0.85rem;border:none;background:#fee2e2;color:#991b1b;">
                     <ul class="mb-0 ps-3">
@@ -169,7 +215,7 @@
                 </div>
             @endif
 
-            <form method="POST" action="{{ route('register') }}">
+            <form method="POST" action="{{ route('register') }}" data-loading-text="Creating Account...">
                 @csrf
                 <div class="form-floating mb-3">
                     <input type="text" class="form-control" id="name" name="name" value="{{ old('name') }}" placeholder="Full Name" required>
@@ -192,7 +238,7 @@
                 <div class="form-floating mb-3 password-toggle">
                     <input type="password" class="form-control" id="password" name="password" placeholder="Password" required>
                     <label for="password"><i class="fas fa-lock me-1"></i> Password</label>
-                    <button type="button" class="toggle-btn" onclick="togglePassword('password')">
+                    <button type="button" class="toggle-btn" data-toggle-password="password" aria-label="Toggle password visibility">
                         <i class="fas fa-eye"></i>
                     </button>
                 </div>
@@ -200,7 +246,7 @@
                 <div class="form-floating mb-4 password-toggle">
                     <input type="password" class="form-control" id="password_confirmation" name="password_confirmation" placeholder="Confirm Password" required>
                     <label for="password_confirmation"><i class="fas fa-lock me-1"></i> Confirm Password</label>
-                    <button type="button" class="toggle-btn" onclick="togglePassword('password_confirmation')">
+                    <button type="button" class="toggle-btn" data-toggle-password="password_confirmation" aria-label="Toggle password confirmation visibility">
                         <i class="fas fa-eye"></i>
                     </button>
                 </div>
@@ -221,23 +267,35 @@
         </div>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-    <script>
-        function togglePassword(fieldId) {
-            const field = document.getElementById(fieldId);
-            const btn = event.target.closest('.toggle-btn');
-            const icon = btn.querySelector('i');
-            
-            if (field.type === 'password') {
-                field.type = 'text';
-                icon.classList.remove('fa-eye');
-                icon.classList.add('fa-eye-slash');
-            } else {
-                field.type = 'password';
-                icon.classList.remove('fa-eye-slash');
-                icon.classList.add('fa-eye');
-            }
-        }
+
+    <script nonce="@cspNonce">
+        document.querySelectorAll('[data-toggle-password]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const field = document.getElementById(this.getAttribute('data-toggle-password'));
+                const icon = this.querySelector('i');
+                if (!field || !icon) return;
+
+                if (field.type === 'password') {
+                    field.type = 'text';
+                    icon.classList.remove('fa-eye');
+                    icon.classList.add('fa-eye-slash');
+                } else {
+                    field.type = 'password';
+                    icon.classList.remove('fa-eye-slash');
+                    icon.classList.add('fa-eye');
+                }
+            });
+        });
+
+        document.querySelectorAll('form[data-loading-text]').forEach(function (form) {
+            form.addEventListener('submit', function () {
+                const b = this.querySelector('button[type="submit"]');
+                if (b) {
+                    b.disabled = true;
+                    b.textContent = this.getAttribute('data-loading-text') || 'Submitting...';
+                }
+            });
+        });
     </script>
 </body>
 </html>

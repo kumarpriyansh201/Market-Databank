@@ -10,6 +10,8 @@ class CommentController extends Controller
 {
     public function store(Request $request, MarketData $marketData)
     {
+        $this->authorize('view', $marketData);
+
         $validated = $request->validate([
             'body' => 'required|string|max:1000',
         ]);
@@ -25,9 +27,7 @@ class CommentController extends Controller
 
     public function destroy(Comment $comment)
     {
-        if ($comment->user_id !== auth()->id() && !auth()->user()->isAdmin()) {
-            abort(403);
-        }
+        $this->authorize('delete', $comment);
 
         $comment->delete();
 

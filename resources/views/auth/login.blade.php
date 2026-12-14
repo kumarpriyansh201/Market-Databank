@@ -4,16 +4,18 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Login - Market Databank</title>
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <style>
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
+
+
+
+    <style nonce="@cspNonce">
         * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: 'Manrope', sans-serif; min-height: 100vh; display: flex; }
+        body { font-family: 'Manrope Variable', sans-serif; min-height: 100vh; display: flex; }
         .auth-left {
             flex: 1;
-            background: linear-gradient(145deg, #0f172a 0%, #134e4a 45%, #0d9488 100%);
+            background:
+                linear-gradient(155deg, rgba(15, 23, 42, 0.86) 0%, rgba(19, 78, 74, 0.78) 55%, rgba(13, 148, 136, 0.68) 100%),
+                url('/images/market-databank/auth-research-panel.webp') center/cover no-repeat;
             color: white;
             display: flex;
             align-items: center;
@@ -43,7 +45,7 @@
             border-radius: 50%;
         }
         .auth-left-content { position: relative; z-index: 1; max-width: 420px; }
-        .auth-left-content h1 { font-family: 'Space Grotesk', sans-serif; font-size: 2.5rem; font-weight: 700; margin-bottom: 1rem; }
+        .auth-left-content h1 { font-family: 'Space Grotesk Variable', sans-serif; font-size: 2.5rem; font-weight: 700; margin-bottom: 1rem; }
         .auth-left-content p { font-size: 1.05rem; color: rgba(255,255,255,0.8); line-height: 1.7; }
         .auth-features { margin-top: 2rem; }
         .auth-feature { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1rem; }
@@ -83,8 +85,8 @@
             display: flex; align-items: center; justify-content: center;
             color: white; font-size: 1.1rem;
         }
-        .auth-form-container .brand h4 { font-family: 'Space Grotesk', sans-serif; font-weight: 700; color: #1f2937; margin: 0; }
-        .auth-form-container h2 { font-family: 'Space Grotesk', sans-serif; font-weight: 700; color: #1f2937; font-size: 1.5rem; }
+        .auth-form-container .brand h4 { font-family: 'Space Grotesk Variable', sans-serif; font-weight: 700; color: #1f2937; margin: 0; }
+        .auth-form-container h2 { font-family: 'Space Grotesk Variable', sans-serif; font-weight: 700; color: #1f2937; font-size: 1.5rem; }
         .auth-form-container .subtitle { color: #64748b; font-size: 0.9rem; margin-top: 0.25rem; margin-bottom: 1.5rem; }
 
         .form-floating > .form-control {
@@ -162,10 +164,11 @@
         }
         .auth-link { color: #0f766e; text-decoration: none; font-weight: 600; }
         .auth-link:hover { text-decoration: underline; }
+        a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid #0d9488; outline-offset: 2px; }
 
-        @media (max-width: 768px) {
+        @media (max-width: 991.98px) {
             .auth-left { display: none; }
-            .auth-right { padding: 2rem; }
+            .auth-right { padding: 1.5rem 1rem; }
         }
     </style>
 </head>
@@ -177,7 +180,7 @@
             <div class="auth-features">
                 <div class="auth-feature">
                     <div class="auth-feature-icon"><i class="fas fa-chart-line"></i></div>
-                    <span>Real-time market analytics</span>
+                    <span>Live &amp; daily market analytics</span>
                 </div>
                 <div class="auth-feature">
                     <div class="auth-feature-icon"><i class="fas fa-database"></i></div>
@@ -205,6 +208,13 @@
             <h2>User & Contributor Sign In</h2>
             <p class="subtitle">Enter your credentials to access your account</p>
 
+            @if(session('status'))
+                <div class="alert alert-success py-2 px-3" style="border-radius:10px;font-size:0.85rem;">
+                    <i class="fas fa-check-circle me-1"></i>
+                    {{ session('status') }}
+                </div>
+            @endif
+
             @if($errors->any())
                 <div class="alert alert-danger py-2 px-3" style="border-radius:10px;font-size:0.85rem;border:none;background:#fee2e2;color:#991b1b;">
                     <i class="fas fa-exclamation-circle me-1"></i>
@@ -217,7 +227,7 @@
             </a>
             <div class="auth-divider">or</div>
 
-            <form method="POST" action="{{ route('login') }}">
+            <form method="POST" action="{{ route('login') }}" data-loading-text="Signing In...">
                 @csrf
                 <div class="form-floating mb-3">
                     <input type="email" class="form-control" id="email" name="email" value="{{ old('email') }}" placeholder="Email" required autofocus>
@@ -227,7 +237,7 @@
                 <div class="form-floating mb-3 password-toggle">
                     <input type="password" class="form-control" id="password" name="password" placeholder="Password" required>
                     <label for="password"><i class="fas fa-lock me-1"></i> Password</label>
-                    <button type="button" class="toggle-btn" onclick="togglePassword('password')">
+                    <button type="button" class="toggle-btn" data-toggle-password="password" aria-label="Toggle password visibility">
                         <i class="fas fa-eye"></i>
                     </button>
                 </div>
@@ -237,6 +247,7 @@
                         <input class="form-check-input" type="checkbox" name="remember" id="remember">
                         <label class="form-check-label" for="remember" style="font-size:0.85rem;color:#64748b;">Remember me</label>
                     </div>
+                    <a href="{{ route('password.request') }}" class="auth-link" style="font-size:0.85rem;">Forgot password?</a>
                 </div>
 
                 <button type="submit" class="btn btn-login">
@@ -259,23 +270,35 @@
         </div>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-    <script>
-        function togglePassword(fieldId) {
-            const field = document.getElementById(fieldId);
-            const btn = event.target.closest('.toggle-btn');
-            const icon = btn.querySelector('i');
-            
-            if (field.type === 'password') {
-                field.type = 'text';
-                icon.classList.remove('fa-eye');
-                icon.classList.add('fa-eye-slash');
-            } else {
-                field.type = 'password';
-                icon.classList.remove('fa-eye-slash');
-                icon.classList.add('fa-eye');
-            }
-        }
+
+    <script nonce="@cspNonce">
+        document.querySelectorAll('[data-toggle-password]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const field = document.getElementById(this.getAttribute('data-toggle-password'));
+                const icon = this.querySelector('i');
+                if (!field || !icon) return;
+
+                if (field.type === 'password') {
+                    field.type = 'text';
+                    icon.classList.remove('fa-eye');
+                    icon.classList.add('fa-eye-slash');
+                } else {
+                    field.type = 'password';
+                    icon.classList.remove('fa-eye-slash');
+                    icon.classList.add('fa-eye');
+                }
+            });
+        });
+
+        document.querySelectorAll('form[data-loading-text]').forEach(function (form) {
+            form.addEventListener('submit', function () {
+                const b = this.querySelector('button[type="submit"]');
+                if (b) {
+                    b.disabled = true;
+                    b.textContent = this.getAttribute('data-loading-text') || 'Submitting...';
+                }
+            });
+        });
     </script>
 </body>
 </html>

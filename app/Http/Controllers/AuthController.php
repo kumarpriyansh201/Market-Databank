@@ -2,14 +2,20 @@
 
 namespace App\Http\Controllers;
 
-use Throwable;
+use App\Models\User;
+use App\Services\AuditLogger;
+use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Auth\Events\Registered;
+use Illuminate\Foundation\Auth\EmailVerificationRequest;
 use Illuminate\Http\Request;
-use Laravel\Socialite\Facades\Socialite;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
-use App\Models\User;
+use Laravel\Socialite\Facades\Socialite;
+use Throwable;
 
 class AuthController extends Controller
 {
@@ -35,7 +41,12 @@ class AuthController extends Controller
 
             if (!Auth::user()->is_active) {
                 Auth::logout();
-                return back()->withErrors(['email' => 'Your account has been deactivated.']);
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+
+                return back()
+                    ->withInput($request->only('email'))
+                    ->withErrors(['email' => 'Your account has been deactivated.']);
             }
 
             if (Auth::user()->isAdmin()) {
@@ -46,6 +57,10 @@ class AuthController extends Controller
                 return back()
                     ->withInput($request->only('email'))
                     ->withErrors(['email' => 'Admin accounts must sign in from the admin login page.']);
+            }
+
+            if (!Auth::user()->hasVerifiedEmail()) {
+                return redirect()->route('verification.notice');
             }
 
             return redirect()->intended('/dashboard');
@@ -66,7 +81,12 @@ class AuthController extends Controller
 
             if (!Auth::user()->is_active) {
                 Auth::logout();
-                return back()->withErrors(['email' => 'Your account has been deactivated.']);
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+
+                return back()
+                    ->withInput($request->only('email'))
+                    ->withErrors(['email' => 'Your account has been deactivated.']);
             }
 
             if (!Auth::user()->isAdmin()) {
@@ -103,28 +123,58 @@ class AuthController extends Controller
 
     public function handleGoogleCallback(Request $request)
     {
-        try {
-            $googleUser = Socialite::driver('google')->stateless()->user();
-        } catch (Throwable $exception) {
+        if ($request->filled('error')) {
+            Log::info('Google OAuth cancelled or denied by user.', [
+                'error' => mb_substr((string) $request->query('error'), 0, 64),
+            ]);
+
             return redirect()
                 ->route('login')
-                ->withErrors(['email' => 'Google sign-in failed. Please try again.']);
+                ->withErrors(['email' => 'Google sign-in was cancelled or denied. Please try again.']);
         }
 
-        $googleId = $googleUser->getId();
-        $email = $googleUser->getEmail();
+        try {
+            $googleUser = Socialite::driver('google')->user();
+        } catch (Throwable $exception) {
+            Log::warning('Google OAuth callback validation failed.', [
+                'exception' => class_basename($exception),
+            ]);
 
-        if (!$email || !$googleId) {
+            return redirect()
+                ->route('login')
+                ->withErrors(['email' => 'Google sign-in failed or session expired. Please try again.']);
+        }
+
+        $googleId = trim((string) $googleUser->getId());
+        $email = strtolower(trim((string) $googleUser->getEmail()));
+        $rawUser = (array) ($googleUser->user ?? []);
+        $verifiedFlag = $rawUser['email_verified'] ?? $rawUser['verified_email'] ?? null;
+
+        if ($email === '' || $googleId === '') {
             return redirect()
                 ->route('login')
                 ->withErrors(['email' => 'Unable to fetch your Google account details.']);
         }
 
-        $user = User::where('google_id', $googleId)
-            ->orWhere('email', $email)
-            ->first();
+        if ($verifiedFlag !== null && !filter_var($verifiedFlag, FILTER_VALIDATE_BOOLEAN)) {
+            return redirect()
+                ->route('login')
+                ->withErrors(['email' => 'Your Google email address must be verified before signing in.']);
+        }
 
+        $user = User::where('google_id', $googleId)->first();
+        if (!$user) {
+            $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
+        }
+
+        $isNewUser = false;
         if ($user) {
+            if ($user->google_id && $user->google_id !== $googleId) {
+                return redirect()
+                    ->route('login')
+                    ->withErrors(['email' => 'This email address is already linked to a different Google account.']);
+            }
+
             if (!$user->is_active) {
                 return redirect()
                     ->route('login')
@@ -137,22 +187,46 @@ class AuthController extends Controller
                     ->withErrors(['email' => 'Admin accounts must sign in from the admin login page.']);
             }
 
+            $dirty = false;
             if (!$user->google_id) {
                 $user->google_id = $googleId;
+                $dirty = true;
+            }
+            if (!$user->email_verified_at && strcasecmp((string) $user->email, $email) === 0) {
+                $user->email_verified_at = now();
+                $dirty = true;
+            }
+            if ($dirty) {
                 $user->save();
             }
         } else {
+            $isNewUser = true;
             $user = User::create([
-                'name' => $googleUser->getName() ?: 'Google User',
+                'name' => trim((string) ($googleUser->getName() ?: 'Google User')),
                 'email' => $email,
                 'password' => Hash::make(Str::password(32)),
+                'has_local_password' => false,
                 'role' => 'viewer',
+                'is_active' => true,
+                'email_verified_at' => now(),
                 'google_id' => $googleId,
             ]);
         }
 
         Auth::login($user, true);
         $request->session()->regenerate();
+
+        AuditLogger::log(
+            $isNewUser ? 'user.google_registered' : 'user.google_login',
+            $isNewUser
+                ? "User '{$user->name}' registered via Google OAuth as Viewer."
+                : "User '{$user->name}' signed in via Google OAuth.",
+            'User',
+            $user->id,
+            ['provider' => 'google'],
+            $user,
+            $request
+        );
 
         return redirect()->intended(route('dashboard'));
     }
@@ -174,11 +248,149 @@ class AuthController extends Controller
             'email' => $validated['email'],
             'password' => Hash::make($validated['password']),
             'role' => $storedRole,
+            'is_active' => true,
         ]);
+
+        try {
+            event(new Registered($user));
+        } catch (Throwable $exception) {
+            Log::warning('Registration verification email dispatch failed.', [
+                'user_id' => $user->id,
+                'exception' => class_basename($exception),
+            ]);
+            Auth::login($user);
+
+            return redirect()
+                ->route('verification.notice')
+                ->withErrors(['verification' => 'Account created, but verification email delivery failed. Please try resending shortly.']);
+        }
 
         Auth::login($user);
 
         return redirect('/dashboard');
+    }
+
+    // ── Email Verification ──
+    public function showVerificationNotice(Request $request)
+    {
+        if ($request->user()->hasVerifiedEmail()) {
+            return redirect()->intended(route('dashboard'));
+        }
+
+        return view('auth.verify-email');
+    }
+
+    public function verifyEmail(EmailVerificationRequest $request)
+    {
+        $request->fulfill();
+
+        AuditLogger::log(
+            'user.email_verified',
+            "User '{$request->user()->name}' verified their email address.",
+            'User',
+            $request->user()->id,
+            [],
+            $request->user(),
+            $request
+        );
+
+        return redirect()->route('dashboard')->with('success', 'Your email address has been verified!');
+    }
+
+    public function resendVerificationEmail(Request $request)
+    {
+        if ($request->user()->hasVerifiedEmail()) {
+            return redirect()->intended(route('dashboard'));
+        }
+
+        try {
+            $request->user()->sendEmailVerificationNotification();
+        } catch (Throwable $exception) {
+            Log::warning('Resend verification email dispatch failed.', [
+                'user_id' => $request->user()->id,
+                'exception' => class_basename($exception),
+            ]);
+
+            return back()->withErrors(['verification' => 'Unable to send verification email right now. Please try again later.']);
+        }
+
+        return back()->with('status', 'verification-link-sent');
+    }
+
+    // ── Forgot & Reset Password ──
+    public function showForgotPassword()
+    {
+        return view('auth.forgot-password');
+    }
+
+    public function sendResetLink(Request $request)
+    {
+        $request->validate(['email' => 'required|email']);
+
+        try {
+            $status = Password::sendResetLink($request->only('email'));
+        } catch (Throwable $exception) {
+            Log::warning('Password reset email dispatch failed.', [
+                'exception' => class_basename($exception),
+            ]);
+
+            return back()
+                ->withInput($request->only('email'))
+                ->withErrors(['email' => 'Unable to send password reset email right now. Please try again later.']);
+        }
+
+        if ($status === Password::RESET_THROTTLED) {
+            return back()
+                ->withInput($request->only('email'))
+                ->withErrors(['email' => __($status)]);
+        }
+
+        // Uniform response prevents account/email enumeration across registered and non-existent emails.
+        return back()->with('status', 'If an account matches that email address, a password reset link has been sent.');
+    }
+
+    public function showResetPassword(Request $request, string $token)
+    {
+        return view('auth.reset-password', [
+            'token' => $token,
+            'email' => $request->query('email'),
+        ]);
+    }
+
+    public function resetPassword(Request $request)
+    {
+        $request->validate([
+            'token' => 'required',
+            'email' => 'required|email',
+            'password' => 'required|string|min:8|confirmed',
+        ]);
+
+        $status = Password::reset(
+            $request->only('email', 'password', 'password_confirmation', 'token'),
+            function (User $user, string $password) {
+                $user->forceFill([
+                    'password' => Hash::make($password),
+                    'has_local_password' => true,
+                ])->setRememberToken(Str::random(60));
+
+                $user->save();
+
+                event(new PasswordReset($user));
+
+                AuditLogger::log(
+                    'user.password_reset',
+                    "Password reset completed for user '{$user->name}' (#{$user->id}).",
+                    'User',
+                    $user->id,
+                    [],
+                    $user
+                );
+            }
+        );
+
+        return $status === Password::PASSWORD_RESET
+            ? redirect()->route('login')->with('status', __($status))
+            : back()->withInput($request->only('email'))->withErrors(['email' => __($status)]);
     }
 
     public function logout(Request $request)

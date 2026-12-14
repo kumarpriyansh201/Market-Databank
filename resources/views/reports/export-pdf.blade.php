@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title>Market Data Report</title>
     <style>
-        body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #1f2937; font-size: 11px; margin: 0; padding: 20px; }
+        body { font-family: 'DejaVu Sans', sans-serif; color: #1f2937; font-size: 11px; margin: 0; padding: 20px; }
         .header { border-bottom: 2px solid #0d9488; padding-bottom: 10px; margin-bottom: 20px; text-align: center; }
         .header h1 { margin: 0; font-size: 24px; color: #0f766e; text-transform: uppercase; letter-spacing: 1px; }
         .meta { color: #6b7280; font-size: 10px; margin-top: 5px; }
@@ -46,7 +46,7 @@
                 <th>Product / Asset</th>
                 <th>Category</th>
                 <th>Region</th>
-                <th>Price (₹)</th>
+                <th>Value / Metric</th>
                 <th>Demand (1-5)</th>
                 <th>Supply (1-5)</th>
                 <th>Date Logged</th>
@@ -59,11 +59,11 @@
                     <td>{{ $row->product->name ?? '-' }}</td>
                     <td>{{ $row->category->name ?? '-' }}</td>
                     <td>{{ $row->location->state ?? '-' }}</td>
-                    <td class="price">{{ number_format((float) $row->price, 2) }}</td>
+                    <td class="price">{{ $row->formatMeasurement($row->price) }}</td>
                     <td>{{ $row->demand_level }}</td>
                     <td>{{ $row->supply_level }}</td>
                     <td>{{ optional($row->data_date)->format('Y-m-d') }}</td>
-                    <td>{{ $row->source }}</td>
+                    <td>{{ $row->resolvedSourceLabel() }}</td>
                 </tr>
             @endforeach
         </tbody>

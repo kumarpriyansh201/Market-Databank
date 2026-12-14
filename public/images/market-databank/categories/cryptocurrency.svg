@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100" width="160" height="100" fill="none">
+  <defs>
+    <linearGradient id="crBg" x1="0" y1="0" x2="160" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#111827"/>
+      <stop offset="100%" stop-color="#0f766e"/>
+    </linearGradient>
+  </defs>
+  <rect width="160" height="100" rx="14" fill="url(#crBg)"/>
+  <!-- Blockchain mesh -->
+  <g stroke="rgba(94,234,212,0.3)" stroke-width="1.5">
+    <line x1="36" y1="28" x2="80" y2="50"/>
+    <line x1="36" y1="72" x2="80" y2="50"/>
+    <line x1="80" y1="50" x2="124" y2="28"/>
+    <line x1="80" y1="50" x2="124" y2="72"/>
+    <line x1="124" y1="28" x2="124" y2="72"/>
+  </g>
+  <circle cx="36" cy="28" r="8" fill="#1e293b" stroke="#5eead4" stroke-width="2"/>
+  <circle cx="36" cy="72" r="8" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>
+  <circle cx="124" cy="28" r="8" fill="#1e293b" stroke="#fcd34d" stroke-width="2"/>
+  <circle cx="124" cy="72" r="8" fill="#1e293b" stroke="#5eead4" stroke-width="2"/>
+  <!-- Center token hexagon -->
+  <polygon points="80,27 100,38.5 100,61.5 80,73 60,61.5 60,38.5" fill="#0f172a" stroke="#f59e0b" stroke-width="2.5"/>
+  <polygon points="80,35 93,42.5 93,57.5 80,65 67,57.5 67,42.5" fill="rgba(245,158,11,0.18)" stroke="#fcd34d" stroke-width="1.2"/>
+</svg>

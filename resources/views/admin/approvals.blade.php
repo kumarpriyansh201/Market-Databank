@@ -35,7 +35,7 @@
                     <tr>
                         <th>Product</th>
                         <th>Location</th>
-                        <th>Price</th>
+                        <th>Value</th>
                         <th>Submitted By</th>
                         <th>Date</th>
                         <th>Status</th>
@@ -47,7 +47,7 @@
                         <tr>
                             <td>{{ $md->product->name ?? '-' }}</td>
                             <td>{{ $md->location->name ?? '-' }}</td>
-                            <td>₹{{ number_format($md->price, 2) }}</td>
+                            <td>{{ $md->formatMeasurement($md->price) }}</td>
                             <td>{{ $md->user->name ?? '-' }}</td>
                             <td>{{ $md->data_date->format('M d, Y') }}</td>
                             <td>
@@ -66,30 +66,7 @@
                                         @csrf
                                         <button class="btn btn-sm btn-success" title="Approve"><i class="fas fa-check"></i></button>
                                     </form>
-                                    <button class="btn btn-sm btn-danger ms-1" title="Reject" data-bs-toggle="modal" data-bs-target="#rejectModal{{ $md->id }}"><i class="fas fa-times"></i></button>
-
-                                    {{-- Reject Modal --}}
-                                    <div class="modal fade" id="rejectModal{{ $md->id }}" tabindex="-1">
-                                        <div class="modal-dialog">
-                                            <div class="modal-content">
-                                                <form method="POST" action="{{ route('admin.approvals.reject', $md) }}">
-                                                    @csrf
-                                                    <div class="modal-header">
-                                                        <h5 class="modal-title">Reject Entry</h5>
-                                                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                                                    </div>
-                                                    <div class="modal-body">
-                                                        <label class="form-label">Reason for rejection *</label>
-                                                        <textarea name="rejection_reason" class="form-control" rows="3" required></textarea>
-                                                    </div>
-                                                    <div class="modal-footer">
-                                                        <button type="button" class="btn btn-outline-modern" data-bs-dismiss="modal">Cancel</button>
-                                                        <button type="submit" class="btn btn-danger">Reject</button>
-                                                    </div>
-                                                </form>
-                                            </div>
-                                        </div>
-                                    </div>
+                                    <button type="button" class="btn btn-sm btn-danger ms-1" title="Reject" data-bs-toggle="modal" data-bs-target="#rejectModal{{ $md->id }}"><i class="fas fa-times"></i></button>
                                 @endif
                             </td>
                         </tr>
@@ -103,3 +80,31 @@
     </div>
 </div>
 @endsection
+
+@push('modals')
+@foreach($marketData as $md)
+    @if($md->status == 'pending')
+        <div class="modal fade" id="rejectModal{{ $md->id }}" tabindex="-1" aria-labelledby="rejectModalLabel{{ $md->id }}" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <form method="POST" action="{{ route('admin.approvals.reject', $md) }}">
+                        @csrf
+                        <div class="modal-header">
+                            <h5 class="modal-title" id="rejectModalLabel{{ $md->id }}">Reject Entry</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <label class="form-label" for="rejectionReason{{ $md->id }}">Reason for rejection *</label>
+                            <textarea id="rejectionReason{{ $md->id }}" name="rejection_reason" class="form-control" rows="3" required></textarea>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-outline-modern" data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn btn-danger">Reject</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    @endif
+@endforeach
+@endpush

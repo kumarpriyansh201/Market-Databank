@@ -209,7 +209,7 @@
 @endsection
 
 @push('scripts')
-<script>
+<script nonce="@cspNonce">
 const trendLabels = @json($trendLabels);
 const trendValues = @json($trendValues);
 const userTrendValues = @json($userTrendValues);

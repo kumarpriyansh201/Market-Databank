@@ -80,7 +80,7 @@ class DashboardController extends Controller
 
         $performanceRows = MarketData::query()
             ->where('user_id', $user->id)
-            ->with('product')
+            ->with(['product', 'location'])
             ->withCount([
                 'interactions as view_count' => fn ($q) => $q->where('interaction_type', 'view'),
                 'interactions as download_count' => fn ($q) => $q->where('interaction_type', 'download'),
@@ -92,6 +92,7 @@ class DashboardController extends Controller
         return view('dashboard.contributor', [
             'stats' => [
                 'total_uploads' => $myDatasets->count(),
+                'draft_uploads' => (int) ($statusSummary['draft'] ?? 0),
                 'pending_uploads' => (int) ($statusSummary['pending'] ?? 0),
                 'approved_uploads' => (int) ($statusSummary['approved'] ?? 0),
                 'rejected_uploads' => (int) ($statusSummary['rejected'] ?? 0),

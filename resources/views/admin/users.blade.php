@@ -2,25 +2,34 @@
 @section('title', 'Manage Users')
 
 @section('content')
-<div class="page-header d-flex justify-content-between align-items-center">
+<div class="page-header d-flex justify-content-between align-items-center flex-wrap gap-3">
     <div>
-        <h1><i class="fas fa-users me-2"></i> Manage Users</h1>
-        <p>View and manage all registered users.</p>
+        <h1><i class="fas fa-users me-2 text-primary"></i> Manage Users</h1>
+        <p>View and manage all registered users, roles, and account status.</p>
     </div>
 </div>
 
 {{-- Filter --}}
 <div class="card-modern mb-4">
     <div class="card-body-modern">
-        <form method="GET" class="d-flex gap-3 flex-wrap">
-            <input type="text" name="search" class="form-control" style="max-width:260px" placeholder="Search name or email..." value="{{ request('search') }}">
-            <select name="role" class="form-select" style="max-width:160px">
-                <option value="">All Roles</option>
-                <option value="admin" {{ request('role')=='admin'?'selected':'' }}>Admin</option>
-                <option value="user" {{ request('role')=='user'?'selected':'' }}>User</option>
-            </select>
-            <button class="btn btn-primary-modern"><i class="fas fa-search me-1"></i> Filter</button>
-            <a href="{{ route('admin.users') }}" class="btn btn-outline-modern">Reset</a>
+        <form method="GET" class="row g-2 align-items-end form-modern">
+            <div class="col-12 col-md-5 col-lg-4">
+                <label class="form-label" for="userSearch">Search</label>
+                <input id="userSearch" type="text" name="search" class="form-control form-control-sm" placeholder="Search name or email..." value="{{ request('search') }}">
+            </div>
+            <div class="col-6 col-md-3 col-lg-2">
+                <label class="form-label" for="userRole">Role</label>
+                <select id="userRole" name="role" class="form-select form-select-sm">
+                    <option value="">All Roles</option>
+                    <option value="admin" {{ request('role')=='admin'?'selected':'' }}>Admin</option>
+                    <option value="contributor" {{ request('role')=='contributor'?'selected':'' }}>Contributor</option>
+                    <option value="user" {{ request('role')=='user'?'selected':'' }}>User</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-4 col-lg-3 d-flex gap-2">
+                <button type="submit" class="btn btn-primary-modern btn-sm flex-grow-1"><i class="fas fa-search"></i> Filter</button>
+                <a href="{{ route('admin.users') }}" class="btn btn-outline-modern btn-sm">Reset</a>
+            </div>
         </form>
     </div>
 </div>
@@ -29,7 +38,7 @@
 <div class="card-modern">
     <div class="card-body-modern">
         <div class="table-responsive">
-            <table class="table-modern">
+            <table class="table-modern admin-users-table">
                 <thead>
                     <tr>
                         <th>User</th>
@@ -65,14 +74,16 @@
                                 @endif
                             </td>
                             <td>{{ $u->created_at->format('M d, Y') }}</td>
-                            <td>
-                                <a href="{{ route('admin.users.edit', $u) }}" class="btn btn-sm btn-outline-modern me-1"><i class="fas fa-edit"></i></a>
-                                @if($u->id !== auth()->id())
-                                    <form method="POST" action="{{ route('admin.users.delete', $u) }}" class="d-inline" onsubmit="return confirm('Delete this user?')">
-                                        @csrf @method('DELETE')
-                                        <button class="btn btn-sm btn-outline-modern text-danger"><i class="fas fa-trash"></i></button>
-                                    </form>
-                                @endif
+                            <td class="text-nowrap">
+                                <div class="d-inline-flex gap-1">
+                                    <a href="{{ route('admin.users.edit', $u) }}" class="btn btn-sm btn-outline-modern" aria-label="Edit user {{ $u->name }}" title="Edit user"><i class="fas fa-edit"></i></a>
+                                    @if($u->id !== auth()->id())
+                                        <form method="POST" action="{{ route('admin.users.delete', $u) }}" class="d-inline" data-confirm="Delete this user?">
+                                            @csrf @method('DELETE')
+                                            <button type="submit" class="btn btn-sm btn-outline-modern text-danger" aria-label="Delete user {{ $u->name }}" title="Delete user"><i class="fas fa-trash"></i></button>
+                                        </form>
+                                    @endif
+                                </div>
                             </td>
                         </tr>
                     @empty

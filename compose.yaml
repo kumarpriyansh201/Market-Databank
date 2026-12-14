@@ -1,0 +1,77 @@
+services:
+  app:
+    build:
+      context: .
+      target: app
+    env_file:
+      - .env.production
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      LOG_CHANNEL: daily
+      LOG_LEVEL: warning
+      SESSION_SECURE_COOKIE: "true"
+      SESSION_ENCRYPT: "true"
+      SESSION_DRIVER: database
+      CACHE_STORE: database
+      FILESYSTEM_DISK: local
+      QUEUE_CONNECTION: sync
+    volumes:
+      - app_storage:/var/www/html/storage
+    expose:
+      - "9000"
+    networks:
+      - app_net
+    restart: unless-stopped
+    init: true
+    stop_signal: SIGQUIT
+    stop_grace_period: 60s
+
+  web:
+    build:
+      context: .
+      target: web
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+    volumes:
+      - app_storage:/var/www/html/storage:ro
+    networks:
+      - app_net
+    restart: unless-stopped
+    init: true
+    stop_signal: SIGQUIT
+    stop_grace_period: 30s
+
+  scheduler:
+    build:
+      context: .
+      target: app
+    env_file:
+      - .env.production
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      LOG_CHANNEL: daily
+      LOG_LEVEL: warning
+      SESSION_DRIVER: database
+      CACHE_STORE: database
+      FILESYSTEM_DISK: local
+      QUEUE_CONNECTION: sync
+    command: ["php", "artisan", "schedule:work", "--verbose", "--no-interaction"]
+    volumes:
+      - app_storage:/var/www/html/storage
+    networks:
+      - app_net
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 60s
+
+networks:
+  app_net:
+    driver: bridge
+
+volumes:
+  app_storage:

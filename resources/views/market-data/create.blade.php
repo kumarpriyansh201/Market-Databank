@@ -2,9 +2,14 @@
 @section('title', 'Submit Market Data')
 
 @section('content')
-<div class="page-header">
-    <h1>Submit Market Data</h1>
-    <p>Contribute new market data to help build a comprehensive market database.</p>
+<div class="page-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <div>
+        <h1>Submit Market Data</h1>
+        <p>Contribute structured market datasets with attribution, tags, and pricing insights.</p>
+    </div>
+    <a href="{{ route('market-data.import') }}" class="btn btn-outline-modern">
+        <i class="fas fa-file-excel me-1"></i> Bulk CSV / XLSX Import
+    </a>
 </div>
 
 <div class="card-modern">
@@ -12,6 +17,18 @@
         <form method="POST" action="{{ route('market-data.store') }}" class="form-modern">
             @csrf
             <div class="row g-4">
+                <div class="col-md-6">
+                    <label class="form-label">Dataset Title</label>
+                    <input type="text" name="title" class="form-control" value="{{ old('title') }}" placeholder="e.g. Q1 Maharashtra GDP Benchmark">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">Tags (comma-separated)</label>
+                    <input type="text" name="tags" class="form-control" value="{{ old('tags') }}" placeholder="e.g. macro, quarterly, india">
+                </div>
+                <div class="col-12">
+                    <label class="form-label">Description</label>
+                    <textarea name="description" class="form-control" rows="2" placeholder="Short summary of dataset scope and methodology...">{{ old('description') }}</textarea>
+                </div>
                 <div class="col-md-6">
                     <label class="form-label">Product *</label>
                     <select name="product_id" class="form-select" required id="productSelect">
@@ -74,24 +91,35 @@
                     </select>
                 </div>
                 <div class="col-md-6">
-                    <label class="form-label">Source</label>
-                    <input type="text" name="source" class="form-control" value="{{ old('source') }}" placeholder="e.g. Local Market, APMC, Survey">
+                    <label class="form-label">Source / Attribution</label>
+                    <input type="text" name="source" class="form-control" value="{{ old('source') }}" placeholder="e.g. Official Bureau, APMC, Survey">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">Source URL</label>
+                    <input type="url" name="source_url" class="form-control" value="{{ old('source_url') }}" placeholder="https://example.org/dataset">
                 </div>
                 <div class="col-12">
                     <label class="form-label">Notes</label>
                     <textarea name="notes" class="form-control" rows="3" placeholder="Additional observations or notes...">{{ old('notes') }}</textarea>
                 </div>
                 <div class="col-12">
-                    <div style="background:#eff6ff;border-radius:10px;padding:1rem;font-size:0.85rem;color:#1e40af;">
+                    <div class="alert-info-surface" style="background:#eff6ff;border-radius:10px;padding:1rem;font-size:0.85rem;color:#1e40af;">
                         <i class="fas fa-info-circle me-1"></i>
-                        Your submission will be reviewed by an admin before being published. You'll receive a notification once it's approved.
+                        @if(auth()->user()->isAdmin())
+                            Submissions by administrators are published immediately as approved market data (unless saved as draft).
+                        @else
+                            Save as a draft to refine later, or submit for admin approval. Approved datasets become discoverable across the platform.
+                        @endif
                     </div>
                 </div>
-                <div class="col-12">
-                    <button type="submit" class="btn btn-primary-modern">
-                        <i class="fas fa-paper-plane me-2"></i> Submit Data
+                <div class="col-12 d-flex gap-2 flex-wrap">
+                    <button type="submit" name="action" value="submit" class="btn btn-primary-modern">
+                        <i class="fas fa-paper-plane me-2"></i> {{ auth()->user()->isAdmin() ? 'Publish Dataset' : 'Submit for Review' }}
                     </button>
-                    <a href="{{ route('market-data.index') }}" class="btn btn-outline-modern ms-2">Cancel</a>
+                    <button type="submit" name="action" value="draft" class="btn btn-outline-modern">
+                        <i class="fas fa-save me-2"></i> Save as Draft
+                    </button>
+                    <a href="{{ route('market-data.index') }}" class="btn btn-outline-modern">Cancel</a>
                 </div>
             </div>
         </form>
@@ -100,7 +128,7 @@
 @endsection
 
 @push('scripts')
-<script>
+<script nonce="@cspNonce">
     document.getElementById('productSelect')?.addEventListener('change', function() {
         const option = this.options[this.selectedIndex];
         const catId = option.dataset.category;

@@ -27,11 +27,14 @@
                 <tbody>
                     @forelse($savedDatasets as $item)
                         <tr>
-                            <td>{{ $item->product->name ?? '-' }}</td>
+                            <td>
+                                <div style="font-weight:600;">{{ $item->display_title }}</div>
+                                <small class="text-muted">{{ $item->product->name ?? '-' }}</small>
+                            </td>
                             <td>{{ $item->category->name ?? '-' }}</td>
                             <td>{{ $item->location->name ?? '-' }}</td>
-                            <td>Rs {{ number_format($item->price, 2) }}</td>
-                            <td>{{ optional($item->data_date)->format('M d, Y') }}</td>
+                            <td class="text-nowrap">{{ $item->formatMeasurement($item->price) }}</td>
+                            <td class="text-nowrap">{{ optional($item->data_date)->format('M d, Y') }}</td>
                             <td>
                                 <a href="{{ route('market-data.show', $item) }}" class="btn btn-outline-modern btn-sm"><i class="fas fa-eye"></i></a>
                                 <form method="POST" action="{{ route('market-data.save', $item) }}" class="d-inline">

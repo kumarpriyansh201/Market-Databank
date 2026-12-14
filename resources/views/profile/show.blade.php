@@ -2,7 +2,7 @@
 @section('title', 'My Profile')
 
 @section('content')
-<style>
+<style nonce="@cspNonce">
     .password-toggle {
         position: relative;
     }
@@ -48,9 +48,20 @@
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">Email *</label>
-                            <input type="email" name="email" class="form-control" value="{{ old('email', $user->email) }}" required>
+                            <input type="email" name="email" id="profileEmailInput" class="form-control" value="{{ old('email', $user->email) }}" required>
                             @error('email') <small class="text-danger">{{ $message }}</small> @enderror
                         </div>
+                        @if($user->has_local_password)
+                            <div class="col-md-6">
+                                <label class="form-label" for="profileEmailConfirmPassword">Confirm Current Password <small class="text-muted">(only needed if changing email)</small></label>
+                                <input type="password" name="current_password" id="profileEmailConfirmPassword" class="form-control" autocomplete="current-password" placeholder="Required when changing email">
+                                @error('current_password') <small class="text-danger">{{ $message }}</small> @enderror
+                            </div>
+                        @else
+                            <div class="col-md-6 d-flex align-items-end">
+                                <small class="text-muted">To change your account email on a Google-linked account, set up a local password below first.</small>
+                            </div>
+                        @endif
                         <div class="col-md-6">
                             <label class="form-label">Phone</label>
                             <input type="text" name="phone" class="form-control" value="{{ old('phone', $user->phone) }}">
@@ -72,47 +83,63 @@
             </div>
         </div>
 
-        {{-- Change Password --}}
+        {{-- Change or Set Up Local Password --}}
         <div class="card-modern">
             <div class="card-body-modern">
-                <h5 class="mb-3"><i class="fas fa-lock me-2 text-secondary"></i> Change Password</h5>
-                <form method="POST" action="{{ route('profile.password') }}" class="form-modern">
-                    @csrf @method('PUT')
-                    <div class="row g-3">
-                        <div class="col-md-4">
-                            <label class="form-label">Current Password *</label>
-                            <div class="password-toggle">
-                                <input type="password" name="current_password" class="form-control" required>
-                                <button type="button" class="toggle-btn" onclick="togglePassword('current_password')">
-                                    <i class="fas fa-eye"></i>
-                                </button>
+                @if($user->has_local_password)
+                    <h5 class="mb-3"><i class="fas fa-lock me-2 text-secondary"></i> Change Password</h5>
+                    <form method="POST" action="{{ route('profile.password') }}" class="form-modern">
+                        @csrf @method('PUT')
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <label class="form-label">Current Password *</label>
+                                <div class="password-toggle">
+                                    <input type="password" name="current_password" class="form-control" required>
+                                    <button type="button" class="toggle-btn" data-toggle-password="current_password" aria-label="Toggle current password visibility">
+                                        <i class="fas fa-eye"></i>
+                                    </button>
+                                </div>
+                                @error('current_password') <small class="text-danger">{{ $message }}</small> @enderror
                             </div>
-                            @error('current_password') <small class="text-danger">{{ $message }}</small> @enderror
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label">New Password *</label>
-                            <div class="password-toggle">
-                                <input type="password" name="password" class="form-control" required>
-                                <button type="button" class="toggle-btn" onclick="togglePassword('password')">
-                                    <i class="fas fa-eye"></i>
-                                </button>
+                            <div class="col-md-4">
+                                <label class="form-label">New Password *</label>
+                                <div class="password-toggle">
+                                    <input type="password" name="password" class="form-control" required>
+                                    <button type="button" class="toggle-btn" data-toggle-password="password" aria-label="Toggle new password visibility">
+                                        <i class="fas fa-eye"></i>
+                                    </button>
+                                </div>
+                                @error('password') <small class="text-danger">{{ $message }}</small> @enderror
                             </div>
-                            @error('password') <small class="text-danger">{{ $message }}</small> @enderror
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label">Confirm New Password *</label>
-                            <div class="password-toggle">
-                                <input type="password" name="password_confirmation" class="form-control" required>
-                                <button type="button" class="toggle-btn" onclick="togglePassword('password_confirmation')">
-                                    <i class="fas fa-eye"></i>
-                                </button>
+                            <div class="col-md-4">
+                                <label class="form-label">Confirm New Password *</label>
+                                <div class="password-toggle">
+                                    <input type="password" name="password_confirmation" class="form-control" required>
+                                    <button type="button" class="toggle-btn" data-toggle-password="password_confirmation" aria-label="Toggle confirm password visibility">
+                                        <i class="fas fa-eye"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="col-12">
+                                <button type="submit" class="btn btn-outline-modern"><i class="fas fa-key me-2"></i> Update Password</button>
                             </div>
                         </div>
-                        <div class="col-12">
-                            <button type="submit" class="btn btn-outline-modern"><i class="fas fa-key me-2"></i> Update Password</button>
-                        </div>
-                    </div>
-                </form>
+                    </form>
+                @else
+                    <h5 class="mb-2"><i class="fas fa-shield-alt me-2 text-primary"></i> Set Up Local Password (Google-Linked Account)</h5>
+                    <p class="text-muted small mb-3">
+                        Your account was created using verified Google Sign-In and does not yet have a local password. To set one without weakening account verification, we will send a single-use 30-minute setup link to <strong>{{ $user->email }}</strong>. Your Google login will continue to work normally.
+                    </p>
+                    @error('password_setup')
+                        <div class="alert alert-danger py-2 small mb-3">{{ $message }}</div>
+                    @enderror
+                    <form method="POST" action="{{ route('profile.password-setup.request') }}">
+                        @csrf
+                        <button type="submit" class="btn btn-primary-modern">
+                            <i class="fas fa-envelope me-2"></i> Email Single-Use Password Setup Link
+                        </button>
+                    </form>
+                @endif
             </div>
         </div>
     </div>
@@ -129,7 +156,7 @@
                     </div>
                 @endif
                 <h5>{{ $user->name }}</h5>
-                <p class="text-muted mb-1">{{ $user->email }}</p>
+                <p class="text-muted mb-1 text-break">{{ $user->email }}</p>
                 <span class="badge-modern badge-primary">{{ ucfirst($user->role) }}</span>
                 @if($user->phone)
                     <p class="text-muted mt-2 mb-0"><i class="fas fa-phone me-1"></i> {{ $user->phone }}</p>
@@ -146,20 +173,26 @@
 </div>
 @endsection
 
-<script>
-    function togglePassword(fieldId) {
-        const field = document.querySelector('input[name="' + fieldId + '"]') || document.getElementById(fieldId);
-        const btn = event.target.closest('.toggle-btn');
-        const icon = btn.querySelector('i');
-        
-        if (field.type === 'password') {
-            field.type = 'text';
-            icon.classList.remove('fa-eye');
-            icon.classList.add('fa-eye-slash');
-        } else {
-            field.type = 'password';
-            icon.classList.remove('fa-eye-slash');
-            icon.classList.add('fa-eye');
-        }
-    }
+@push('scripts')
+<script nonce="@cspNonce">
+    document.querySelectorAll('[data-toggle-password]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            const fieldId = this.getAttribute('data-toggle-password');
+            const scope = this.closest('form') || document;
+            const field = scope.querySelector('input[name="' + fieldId + '"]') || document.getElementById(fieldId);
+            const icon = this.querySelector('i');
+            if (!field || !icon) return;
+
+            if (field.type === 'password') {
+                field.type = 'text';
+                icon.classList.remove('fa-eye');
+                icon.classList.add('fa-eye-slash');
+            } else {
+                field.type = 'password';
+                icon.classList.remove('fa-eye-slash');
+                icon.classList.add('fa-eye');
+            }
+        });
+    });
 </script>
+@endpush

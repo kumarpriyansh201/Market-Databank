@@ -5,30 +5,40 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'Market Databank')</title>
+    <script nonce="@cspNonce">
+        if (localStorage.getItem('darkMode') === 'true') {
+            document.documentElement.setAttribute('data-theme', 'dark');
+        }
+    </script>
 
     <!-- Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+
+
 
     <!-- Bootstrap 5 -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+
 
     <!-- Font Awesome -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @stack('styles')
 </head>
 <body>
+    <a href="#mainContent" class="skip-link">Skip to main content</a>
+    @php($unreadNotificationCount = auth()->user()->unreadNotifications()->count())
+    <div id="sidebarBackdrop" class="sidebar-backdrop" data-sidebar-close></div>
     <!-- Sidebar -->
-    <aside class="sidebar" id="sidebar">
+    <aside class="sidebar" id="sidebar" aria-label="Sidebar Navigation">
         <div class="sidebar-brand">
             <div class="logo-icon"><i class="fas fa-chart-line"></i></div>
             <div>
                 <h5>Market Databank</h5>
                 <span>Data Platform</span>
             </div>
+            <button type="button" class="sidebar-close" data-sidebar-close aria-label="Close navigation">
+                <i class="fas fa-times"></i>
+            </button>
         </div>
 
         <nav class="sidebar-nav">
@@ -56,6 +66,9 @@
                 <a href="{{ route('market-data.create') }}" class="nav-link {{ request()->routeIs('market-data.create') ? 'active' : '' }}">
                     <i class="fas fa-upload"></i> Upload Dataset
                 </a>
+                <a href="{{ route('market-data.import') }}" class="nav-link {{ request()->routeIs('market-data.import*') ? 'active' : '' }}">
+                    <i class="fas fa-file-excel"></i> Bulk Import
+                </a>
                 <a href="{{ route('analytics') }}" class="nav-link {{ request()->routeIs('analytics*') ? 'active' : '' }}">
                     <i class="fas fa-chart-bar"></i> Analytics
                 </a>
@@ -65,13 +78,36 @@
             @endif
 
             @if(auth()->user()->isAdmin())
-                <a href="{{ route('market-data.index') }}" class="nav-link {{ request()->routeIs('market-data.*') ? 'active' : '' }}">
+                <a href="{{ route('market-data.index') }}" class="nav-link {{ request()->routeIs('market-data.index') || request()->routeIs('market-data.show') ? 'active' : '' }}">
                     <i class="fas fa-database"></i> Market Data
+                </a>
+                <a href="{{ route('market-data.import') }}" class="nav-link {{ request()->routeIs('market-data.import*') ? 'active' : '' }}">
+                    <i class="fas fa-file-excel"></i> Bulk Import
                 </a>
                 <a href="{{ route('reports.index') }}" class="nav-link {{ request()->routeIs('reports.*') ? 'active' : '' }}">
                     <i class="fas fa-file-alt"></i> Reports
                 </a>
             @endif
+
+            <div class="nav-label">Market Intelligence</div>
+            <a href="{{ route('markets.index') }}" class="nav-link {{ request()->routeIs('markets.index') || request()->routeIs('markets.show') ? 'active' : '' }}">
+                <i class="fas fa-broadcast-tower"></i> Live Markets
+            </a>
+            <a href="{{ route('markets.agriculture') }}" class="nav-link {{ request()->routeIs('markets.agriculture*') ? 'active' : '' }}">
+                <i class="fas fa-seedling"></i> Indian Mandis
+            </a>
+            <a href="{{ route('news.index') }}" class="nav-link {{ request()->routeIs('news.*') ? 'active' : '' }}">
+                <i class="fas fa-newspaper"></i> Market News
+            </a>
+            <a href="{{ route('watchlist.index') }}" class="nav-link {{ request()->routeIs('watchlist.*') ? 'active' : '' }}">
+                <i class="fas fa-star"></i> Watchlist
+            </a>
+            <a href="{{ route('alerts.index') }}" class="nav-link {{ request()->routeIs('alerts.*') ? 'active' : '' }}">
+                <i class="fas fa-bell"></i> Price Alerts
+            </a>
+            <a href="{{ route('ai.index') }}" class="nav-link {{ request()->routeIs('ai.*') ? 'active' : '' }}">
+                <i class="fas fa-robot"></i> AI Assistant
+            </a>
 
             @if(auth()->user()->isAdmin())
                 <div class="nav-label">Administration</div>
@@ -90,6 +126,15 @@
                 <a href="{{ route('admin.locations') }}" class="nav-link {{ request()->routeIs('admin.locations*') ? 'active' : '' }}">
                     <i class="fas fa-map-marker-alt"></i> Locations
                 </a>
+                <a href="{{ route('admin.audit-logs') }}" class="nav-link {{ request()->routeIs('admin.audit-logs*') ? 'active' : '' }}">
+                    <i class="fas fa-clipboard-list"></i> Audit Logs
+                </a>
+                <a href="{{ route('admin.providers') }}" class="nav-link {{ request()->routeIs('admin.providers*') ? 'active' : '' }}">
+                    <i class="fas fa-plug"></i> Market Providers
+                </a>
+                <a href="{{ route('admin.ai') }}" class="nav-link {{ request()->routeIs('admin.ai*') ? 'active' : '' }}">
+                    <i class="fas fa-brain"></i> AI Assistant Admin
+                </a>
             @endif
 
             <div class="nav-label">Account</div>
@@ -98,13 +143,16 @@
             </a>
             <a href="{{ route('notifications') }}" class="nav-link {{ request()->routeIs('notifications') ? 'active' : '' }}">
                 <i class="fas fa-bell"></i> Notifications
-                @if(auth()->user()->unreadNotifications()->count() > 0)
-                    <span class="badge bg-danger ms-auto" style="font-size:0.65rem">{{ auth()->user()->unreadNotifications()->count() }}</span>
+                @if($unreadNotificationCount > 0)
+                    <span class="badge bg-danger ms-auto" style="font-size:0.65rem">{{ $unreadNotificationCount }}</span>
                 @endif
             </a>
-            <a href="{{ url('/logout') }}" class="nav-link">
-                <i class="fas fa-sign-out-alt"></i> Logout
-            </a>
+            <form method="POST" action="{{ route('logout') }}" class="m-0">
+                @csrf
+                <button type="submit" class="nav-link">
+                    <i class="fas fa-sign-out-alt"></i> Logout
+                </button>
+            </form>
         </nav>
     </aside>
 
@@ -113,7 +161,7 @@
         <!-- Top Navbar -->
         <header class="top-navbar">
             <div class="d-flex align-items-center gap-3">
-                <button class="sidebar-toggle" onclick="document.getElementById('sidebar').classList.toggle('show')">
+                <button type="button" class="sidebar-toggle" data-sidebar-toggle aria-label="Toggle navigation" aria-controls="sidebar" aria-expanded="false">
                     <i class="fas fa-bars"></i>
                 </button>
                 <form class="search-box d-none d-md-block" method="GET" action="{{ route('market-data.index') }}">
@@ -125,17 +173,21 @@
                 </form>
             </div>
             <div class="navbar-actions">
-                <button id="darkModeToggle" class="notification-btn text-decoration-none" onclick="toggleDarkMode()" title="Toggle Dark Mode" style="background: none; border: none; cursor: pointer;">
+                <a href="{{ route('ai.index') }}" class="btn btn-sm btn-outline-modern d-none d-sm-inline-flex align-items-center gap-1" title="Open Market AI Assistant">
+                    <i class="fas fa-robot text-primary"></i>
+                    <span class="d-none d-lg-inline">AI Assistant</span>
+                </a>
+                <button type="button" id="darkModeToggle" class="notification-btn text-decoration-none" data-darkmode-toggle title="Toggle Dark Mode" aria-label="Toggle Dark Mode">
                     <i class="fas fa-moon"></i>
                 </button>
-                <a href="{{ route('notifications') }}" class="notification-btn text-decoration-none">
+                <a href="{{ route('notifications') }}" class="notification-btn text-decoration-none" aria-label="Notifications">
                     <i class="fas fa-bell"></i>
-                    @if(auth()->user()->unreadNotifications()->count() > 0)
-                        <span class="notification-badge">{{ auth()->user()->unreadNotifications()->count() }}</span>
+                    @if($unreadNotificationCount > 0)
+                        <span class="notification-badge">{{ $unreadNotificationCount }}</span>
                     @endif
                 </a>
                 <div class="dropdown">
-                    <div class="user-menu" data-bs-toggle="dropdown">
+                    <button type="button" class="user-menu dropdown-toggle border-0 bg-transparent text-start" data-bs-toggle="dropdown" aria-expanded="false" aria-label="User menu">
                         <div class="user-avatar">
                             @if(auth()->user()->avatar)
                                 <img src="{{ asset('storage/' . auth()->user()->avatar) }}" alt="{{ auth()->user()->name }}">
@@ -147,19 +199,24 @@
                             <div style="font-size:0.85rem;font-weight:600;color:var(--gray-900)">{{ auth()->user()->name }}</div>
                             <div style="font-size:0.7rem;color:var(--gray-500)">{{ auth()->user()->roleLabel() }}</div>
                         </div>
-                    </div>
+                    </button>
                     <ul class="dropdown-menu dropdown-menu-end">
                         <li><a class="dropdown-item" href="{{ route('profile') }}"><i class="fas fa-user me-2"></i>Profile</a></li>
                         <li><a class="dropdown-item" href="{{ route('notifications') }}"><i class="fas fa-bell me-2"></i>Notifications</a></li>
                         <li><hr class="dropdown-divider"></li>
-                        <li><a class="dropdown-item text-danger" href="{{ url('/logout') }}"><i class="fas fa-sign-out-alt me-2"></i>Logout</a></li>
+                        <li>
+                            <form method="POST" action="{{ route('logout') }}" class="m-0">
+                                @csrf
+                                <button type="submit" class="dropdown-item text-danger"><i class="fas fa-sign-out-alt me-2"></i>Logout</button>
+                            </form>
+                        </li>
                     </ul>
                 </div>
             </div>
         </header>
 
         <!-- Page Content -->
-        <div class="page-content">
+        <main id="mainContent" class="page-content">
             @if(session('success'))
                 <div class="alert alert-modern alert-success alert-dismissible fade show" role="alert" style="background:#d1fae5;color:#065f46;">
                     <i class="fas fa-check-circle"></i>
@@ -191,29 +248,100 @@
             @endif
 
             @yield('content')
-        </div>
+        </main>
+
+        <footer class="app-footer">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <span>&copy; {{ date('Y') }} Market Databank &middot; Informational research only, not investment advice.</span>
+                <div class="d-flex flex-wrap gap-3">
+                    <a href="{{ route('markets.index') }}">Live Markets</a>
+                    <a href="{{ route('markets.agriculture') }}">Indian Mandis</a>
+                    <a href="{{ route('news.index') }}">Market News</a>
+                    <a href="{{ route('about') }}">About</a>
+                    <a href="{{ route('privacy') }}">Privacy</a>
+                    <a href="{{ route('terms') }}">Terms</a>
+                </div>
+            </div>
+        </footer>
     </div>
 
+    @stack('modals')
+
     <!-- Bootstrap JS -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
 
     <!-- Chart.js -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 
-    <!-- Dark Mode Script -->
-    <script>
-        // Initialize dark mode on page load
-        document.addEventListener('DOMContentLoaded', function() {
-            const isDarkMode = localStorage.getItem('darkMode') === 'true';
-            if (isDarkMode) {
-                document.documentElement.setAttribute('data-theme', 'dark');
-                updateDarkModeIcon();
+
+    <!-- Sidebar & Dark Mode Script -->
+    <script nonce="@cspNonce">
+        function openSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            const backdrop = document.getElementById('sidebarBackdrop');
+            const toggle = document.querySelector('.sidebar-toggle');
+            sidebar?.classList.add('show');
+            backdrop?.classList.add('show');
+            toggle?.setAttribute('aria-expanded', 'true');
+        }
+
+        function closeSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            const backdrop = document.getElementById('sidebarBackdrop');
+            const toggle = document.querySelector('.sidebar-toggle');
+            sidebar?.classList.remove('show');
+            backdrop?.classList.remove('show');
+            toggle?.setAttribute('aria-expanded', 'false');
+        }
+
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            if (sidebar?.classList.contains('show')) {
+                closeSidebar();
+            } else {
+                openSidebar();
             }
+        }
+
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                closeSidebar();
+            }
+        });
+
+        document.addEventListener('click', function(e) {
+            if (e.target.closest('[data-sidebar-toggle]')) {
+                toggleSidebar();
+                return;
+            }
+            if (e.target.closest('[data-sidebar-close]')) {
+                closeSidebar();
+                return;
+            }
+            if (e.target.closest('[data-darkmode-toggle]')) {
+                toggleDarkMode();
+                return;
+            }
+            const confirmBtn = e.target.closest('button[data-confirm], a[data-confirm]');
+            if (confirmBtn && !window.confirm(confirmBtn.getAttribute('data-confirm') || 'Are you sure?')) {
+                e.preventDefault();
+            }
+        });
+
+        document.addEventListener('submit', function(e) {
+            const form = e.target.closest('form[data-confirm]');
+            if (form && !window.confirm(form.getAttribute('data-confirm') || 'Are you sure?')) {
+                e.preventDefault();
+            }
+        });
+
+        // Initialize dark mode icon state on page load
+        document.addEventListener('DOMContentLoaded', function() {
+            updateDarkModeIcon();
         });
 
         function toggleDarkMode() {
             const isDarkMode = document.documentElement.getAttribute('data-theme') === 'dark';
-            
+
             if (isDarkMode) {
                 document.documentElement.removeAttribute('data-theme');
                 localStorage.setItem('darkMode', 'false');
@@ -221,275 +349,46 @@
                 document.documentElement.setAttribute('data-theme', 'dark');
                 localStorage.setItem('darkMode', 'true');
             }
-            
+
             updateDarkModeIcon();
+            rethemeActiveCharts();
+        }
+
+        function rethemeActiveCharts() {
+            if (typeof window.Chart === 'undefined' || !window.Chart.instances) return;
+            const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+            const tickCol = dark ? '#cbd5e1' : '#524b40';
+            const gridCol = dark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(17, 24, 39, 0.07)';
+            Object.values(window.Chart.instances).forEach(chart => {
+                if (!chart?.options) return;
+                if (chart.options.plugins?.legend?.labels) {
+                    chart.options.plugins.legend.labels.color = tickCol;
+                }
+                if (chart.options.scales) {
+                    Object.values(chart.options.scales).forEach(scale => {
+                        if (!scale) return;
+                        scale.ticks = { ...(scale.ticks || {}), color: tickCol };
+                        scale.grid = { ...(scale.grid || {}), color: gridCol };
+                    });
+                }
+                chart.update('none');
+            });
         }
 
         function updateDarkModeIcon() {
             const isDarkMode = document.documentElement.getAttribute('data-theme') === 'dark';
             const btn = document.getElementById('darkModeToggle');
             if (btn) {
-                btn.innerHTML = isDarkMode ? '<i class="fas fa-sun"></i>' : '<i class="fas fa-moon"></i>';
+                const icon = btn.querySelector('i');
+                if (icon) {
+                    icon.classList.remove('fa-sun', 'fa-moon');
+                    icon.classList.add(isDarkMode ? 'fa-sun' : 'fa-moon');
+                }
+                btn.setAttribute('aria-pressed', isDarkMode ? 'true' : 'false');
+                btn.setAttribute('title', isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode');
             }
         }
     </script>
-
-    <!-- Dark Mode Styles -->
-    <style>
-        /* Dark Mode Variables */
-        [data-theme="dark"] {
-            --primary: #2dd4bf;
-            --primary-light: #5eead4;
-            --primary-dark: #0f766e;
-            --gray-50: #0f172a;
-            --gray-100: #1e293b;
-            --gray-200: #334155;
-            --gray-300: #475569;
-            --gray-500: #94a3b8;
-            --gray-700: #cbd5e1;
-            --gray-900: #f1f5f9;
-            --text-color: #f1f5f9;
-            --bg-color: #0f172a;
-        }
-
-        /* Apply dark mode styles */
-        [data-theme="dark"] {
-            background: var(--bg-color);
-            color: var(--text-color);
-        }
-
-        [data-theme="dark"] body {
-            background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #0f172a 100%);
-            color: var(--text-color);
-        }
-
-        [data-theme="dark"] .sidebar {
-            background: linear-gradient(180deg, #0a0e27 0%, #0f172a 45%, #042f2e 100%);
-            border-right: 1px solid #334155;
-        }
-
-        [data-theme="dark"] .top-navbar {
-            background: rgba(15, 23, 42, 0.8);
-            border-bottom: 1px solid #334155;
-        }
-
-        [data-theme="dark"] .page-content {
-            background: transparent;
-        }
-
-        [data-theme="dark"] .card-modern,
-        [data-theme="dark"] .stat-card {
-            background: rgba(30, 41, 59, 0.8);
-            border: 1px solid #334155;
-            color: var(--text-color);
-        }
-
-        [data-theme="dark"] .table-modern thead th {
-            background: #1e293b;
-            border-bottom: 1px solid #334155;
-            color: #94a3b8;
-        }
-
-        [data-theme="dark"] .table-modern tbody td {
-            border-bottom: 1px solid #334155;
-            color: var(--text-color);
-        }
-
-        [data-theme="dark"] .table-modern tbody tr:hover td {
-            background: rgba(45, 212, 191, 0.1);
-        }
-
-        [data-theme="dark"] .form-control,
-        [data-theme="dark"] .form-select {
-            background: #1e293b;
-            border: 1px solid #334155;
-            color: var(--text-color);
-        }
-
-        [data-theme="dark"] .form-control:focus,
-        [data-theme="dark"] .form-select:focus {
-            background: #1e293b;
-            border-color: #2dd4bf;
-            color: var(--text-color);
-            box-shadow: 0 0 0 4px rgba(45, 212, 191, 0.2);
-        }
-
-        [data-theme="dark"] .modal-content {
-            background: #1e293b;
-            color: var(--text-color);
-            border: 1px solid #334155;
-        }
-
-        [data-theme="dark"] .modal-header {
-            border-bottom: 1px solid #334155;
-            color: var(--text-color);
-        }
-
-        [data-theme="dark"] .modal-title {
-            color: var(--text-color);
-        }
-
-        [data-theme="dark"] .modal-footer {
-            border-top: 1px solid #334155;
-        }
-
-        /* Button fixes for dark mode */
-        [data-theme="dark"] .btn {
-            color: inherit;
-        }
-
-        [data-theme="dark"] .btn-outline-modern {
-            border-color: #334155;
-            color: var(--text-color);
-            background: transparent;
-        }
-
-        [data-theme="dark"] .btn-outline-modern:hover {
-            background: rgba(45, 212, 191, 0.1);
-            border-color: #2dd4bf;
-            color: #2dd4bf;
-        }
-
-        [data-theme="dark"] .btn-primary-modern {
-            background: linear-gradient(135deg, #2dd4bf 0%, #14b8a6 100%);
-            color: #0f172a;
-        }
-
-        [data-theme="dark"] .btn-primary-modern:hover {
-            color: #0f172a;
-        }
-
-        [data-theme="dark"] .btn-secondary {
-            background: #334155;
-            border-color: #334155;
-            color: var(--text-color);
-        }
-
-        [data-theme="dark"] .btn-secondary:hover {
-            background: #475569;
-            border-color: #475569;
-            color: var(--text-color);
-        }
-
-        [data-theme="dark"] .btn-success {
-            background: #10b981;
-            border-color: #10b981;
-            color: white;
-        }
-
-        [data-theme="dark"] .btn-danger {
-            background: #ef4444;
-            border-color: #ef4444;
-            color: white;
-        }
-
-        [data-theme="dark"] .btn-sm {
-            color: inherit;
-        }
-
-        [data-theme="dark"] .badge {
-            color: #0f172a;
-        }
-
-        [data-theme="dark"] .badge-modern {
-            color: #0f172a;
-        }
-
-        [data-theme="dark"] .alert-modern {
-            background: rgba(45, 212, 191, 0.1);
-            border: 1px solid #2dd4bf;
-            color: var(--text-color);
-        }
-
-        [data-theme="dark"] .dropdown-menu {
-            background: #1e293b;
-            border: 1px solid #334155;
-        }
-
-        [data-theme="dark"] .dropdown-item {
-            color: var(--text-color);
-        }
-
-        [data-theme="dark"] .dropdown-item:hover,
-        [data-theme="dark"] .dropdown-item:focus {
-            background: rgba(45, 212, 191, 0.1);
-            color: #2dd4bf;
-        }
-
-        [data-theme="dark"] .search-box input {
-            background: #1e293b;
-            border: 1px solid #334155;
-            color: var(--text-color);
-        }
-
-        [data-theme="dark"] .search-box input::placeholder {
-            color: #64748b;
-        }
-
-        [data-theme="dark"] .search-box i {
-            color: #94a3b8;
-        }
-
-        [data-theme="dark"] .page-header h1,
-        [data-theme="dark"] .page-header p {
-            color: var(--text-color);
-        }
-
-        [data-theme="dark"] .text-muted {
-            color: #94a3b8 !important;
-        }
-
-        [data-theme="dark"] .text-danger {
-            color: #ef4444 !important;
-        }
-
-        [data-theme="dark"] hr {
-            border-color: #334155;
-        }
-
-        [data-theme="dark"] input::placeholder,
-        [data-theme="dark"] textarea::placeholder {
-            color: #64748b;
-        }
-
-        [data-theme="dark"] .notification-btn {
-            color: var(--text-color);
-        }
-
-        [data-theme="dark"] .notification-btn:hover {
-            color: #2dd4bf;
-        }
-
-        [data-theme="dark"] .user-menu {
-            color: var(--text-color);
-        }
-
-        [data-theme="dark"] .nav-link {
-            color: rgba(255, 255, 255, 0.7);
-        }
-
-        [data-theme="dark"] .nav-link:hover,
-        [data-theme="dark"] .nav-link.active {
-            color: white;
-        }
-
-        [data-theme="dark"] a {
-            color: #2dd4bf;
-        }
-
-        [data-theme="dark"] a:hover {
-            color: #5eead4;
-        }
-
-        [data-theme="dark"] strong,
-        [data-theme="dark"] b {
-            color: var(--text-color);
-        }
-
-        [data-theme="dark"] label {
-            color: var(--text-color);
-        }
-    </style>
 
     @stack('scripts')
 </body>

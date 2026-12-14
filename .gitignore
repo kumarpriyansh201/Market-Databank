@@ -1,6 +1,9 @@
 *.log
 .DS_Store
 .env
+.env.*
+!.env.example
+!.env.production.example
 .env.backup
 .env.production
 .phpactor.json
@@ -19,6 +22,12 @@
 /storage/*.key
 /storage/pail
 /vendor
+/.market-databank-backups/
+/backups/
+*.sql
+*.sql.gz
+*.dump
+*.bak
 Homestead.json
 Homestead.yaml
 Thumbs.db

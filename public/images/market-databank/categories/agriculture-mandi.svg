@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100" width="160" height="100" fill="none">
+  <defs>
+    <linearGradient id="agBg" x1="0" y1="0" x2="160" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#052e16"/>
+      <stop offset="100%" stop-color="#0f766e"/>
+    </linearGradient>
+  </defs>
+  <rect width="160" height="100" rx="14" fill="url(#agBg)"/>
+  <!-- Rolling horizon -->
+  <path d="M0 72 Q45 58 88 68 T160 62 V100 H0 Z" fill="rgba(16,185,129,0.22)"/>
+  <!-- Wheat stalks -->
+  <g stroke="#fcd34d" stroke-width="2" stroke-linecap="round">
+    <path d="M62 82 Q60 52 54 24"/>
+    <path d="M80 84 Q80 50 80 18"/>
+    <path d="M98 82 Q100 52 106 24"/>
+  </g>
+  <g fill="#fbbf24">
+    <ellipse cx="75" cy="30" rx="3.5" ry="6" transform="rotate(-25 75 30)"/>
+    <ellipse cx="85" cy="30" rx="3.5" ry="6" transform="rotate(25 85 30)"/>
+    <ellipse cx="74" cy="43" rx="3.5" ry="6" transform="rotate(-25 74 43)"/>
+    <ellipse cx="86" cy="43" rx="3.5" ry="6" transform="rotate(25 86 43)"/>
+    <ellipse cx="75" cy="56" rx="3.5" ry="6" transform="rotate(-25 75 56)"/>
+    <ellipse cx="85" cy="56" rx="3.5" ry="6" transform="rotate(25 85 56)"/>
+    <ellipse cx="52" cy="34" rx="3" ry="5" transform="rotate(-30 52 34)"/>
+    <ellipse cx="59" cy="44" rx="3" ry="5" transform="rotate(-20 59 44)"/>
+    <ellipse cx="108" cy="34" rx="3" ry="5" transform="rotate(30 108 34)"/>
+    <ellipse cx="101" cy="44" rx="3" ry="5" transform="rotate(20 101 44)"/>
+  </g>
+</svg>

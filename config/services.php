@@ -41,4 +41,44 @@ return [
         'redirect' => env('GOOGLE_REDIRECT_URI', '/auth/google/callback'),
     ],
 
+    'coingecko' => [
+        'demo_key' => env('COINGECKO_DEMO_API_KEY'),
+    ],
+
+    'gold_api' => [
+        'key' => env('GOLD_API_KEY'),
+    ],
+
+    'finnhub' => [
+        'key' => env('FINNHUB_API_KEY'),
+    ],
+
+    'twelve_data' => [
+        'key' => env('TWELVE_DATA_API_KEY'),
+    ],
+
+    'alpha_vantage' => [
+        'key' => env('ALPHA_VANTAGE_API_KEY'),
+    ],
+
+    'data_gov_in' => [
+        'key' => env('DATA_GOV_IN_API_KEY'),
+    ],
+
+    'gemini' => [
+        'key' => env('GEMINI_API_KEY'),
+    ],
+
+    'openai' => [
+        'key' => env('OPENAI_API_KEY'),
+    ],
+
+    'groq' => [
+        'key' => env('GROQ_API_KEY'),
+    ],
+
+    'ollama' => [
+        'base_url' => env('OLLAMA_BASE_URL'),
+    ],
+
 ];

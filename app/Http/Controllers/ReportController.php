@@ -2,15 +2,21 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Report;
-use App\Models\MarketData;
 use App\Models\Category;
 use App\Models\Location;
-use Illuminate\Http\Request;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use App\Models\MarketData;
+use App\Models\Report;
+use App\Models\User;
+use App\Models\UserNotification;
+use App\Services\AuditLogger;
+use App\Services\MarketDataSpreadsheetService;
 use Barryvdh\DomPDF\Facade\Pdf;
-use Illuminate\Support\Facades\Storage;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReportController extends Controller
 {
@@ -19,6 +25,8 @@ class ReportController extends Controller
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         'application/vnd.ms-excel',
         'text/csv',
+        'text/plain',
+        'application/csv',
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         'image/jpeg',
         'image/png',
@@ -30,18 +38,16 @@ class ReportController extends Controller
     public function index(Request $request)
     {
         $query = Report::with('user');
+        $user = $request->user();
 
-        if (auth()->user()->isAdmin()) {
-            // Admins see only file uploads (not manually created reports)
-            $query->whereNotNull('file_size');
-        } elseif (auth()->user()->isContributor()) {
-            // Contributors see their own reports (all statuses) + approved reports from others
-            $query->where(function($q) {
-                $q->where('user_id', auth()->id())
-                  ->orWhere('status', 'approved');
+        if ($user->isAdmin()) {
+            // Admins see all uploaded/created reports for moderation and management.
+        } elseif ($user->isContributor()) {
+            $query->where(function ($q) use ($user) {
+                $q->where('user_id', $user->id)
+                    ->orWhere('status', 'approved');
             });
         } else {
-            // Regular users only see approved reports
             $query->where('status', 'approved');
         }
 
@@ -53,25 +59,30 @@ class ReportController extends Controller
 
         $categories = Category::where('is_active', true)->orderBy('name')->get();
         $regions = Location::query()->select('state')->whereNotNull('state')->distinct()->orderBy('state')->pluck('state');
-        $years = MarketData::query()->whereNotNull('data_date')->pluck('data_date')->map(fn($d) => \Carbon\Carbon::parse($d)->format('Y'))->unique()->sortDesc()->values();
+        $yearExpr = DB::getDriverName() === 'sqlite'
+            ? "strftime('%Y', data_date)"
+            : 'YEAR(data_date)';
+        $years = MarketData::query()
+            ->whereNotNull('data_date')
+            ->selectRaw("DISTINCT {$yearExpr} as year")
+            ->orderByDesc('year')
+            ->pluck('year')
+            ->filter()
+            ->values();
 
         return view('reports.index', compact('reports', 'categories', 'regions', 'years'));
     }
 
     public function create()
     {
-        if (!auth()->user()->isAdmin() && !auth()->user()->isContributor()) {
-            abort(403);
-        }
+        $this->authorize('create', Report::class);
 
         return view('reports.create');
     }
 
     public function store(Request $request)
     {
-        if (!$request->user()->isAdmin() && !$request->user()->isContributor()) {
-            abort(403);
-        }
+        $this->authorize('create', Report::class);
 
         $validated = $request->validate([
             'title' => 'required|string|max:255',
@@ -80,15 +91,45 @@ class ReportController extends Controller
             'file' => 'nullable|file|mimes:pdf,csv,xlsx|max:10240',
         ]);
 
-        $validated['user_id'] = $request->user()->id;
+        $user = $request->user();
+        $isAdmin = $user->isAdmin();
+
+        $data = [
+            'user_id' => $user->id,
+            'title' => $validated['title'],
+            'description' => $validated['description'] ?? null,
+            'type' => $validated['type'],
+            'status' => $isAdmin ? 'approved' : 'pending',
+            'approved_by' => $isAdmin ? $user->id : null,
+            'approved_at' => $isAdmin ? now() : null,
+        ];
 
         if ($request->hasFile('file')) {
-            $validated['file_path'] = $request->file('file')->store('reports', 'public');
+            $file = $request->file('file');
+            if (!in_array($file->getMimeType(), self::ALLOWED_MIMES, true)) {
+                return back()->withErrors(['file' => 'File type not allowed.'])->withInput();
+            }
+
+            $filename = $user->id . '_' . now()->timestamp . '_' . Str::uuid() . '.' . $file->getClientOriginalExtension();
+            $path = $file->storeAs('reports', $filename, 'local');
+
+            if (!$path) {
+                return back()->withErrors(['file' => 'Failed to upload file.'])->withInput();
+            }
+
+            $data['file_path'] = $path;
+            $data['original_filename'] = $file->getClientOriginalName();
+            $data['file_type'] = $file->getMimeType();
+            $data['file_size'] = $file->getSize();
         }
 
-        Report::create($validated);
+        Report::create($data);
 
-        return redirect()->route('reports.index')->with('success', 'Report created successfully!');
+        $message = $isAdmin
+            ? 'Report created successfully!'
+            : 'Report submitted successfully! It will be visible after admin approval.';
+
+        return redirect()->route('reports.index')->with('success', $message);
     }
 
     /**
@@ -96,20 +137,17 @@ class ReportController extends Controller
      */
     public function createUpload()
     {
-        if (!auth()->user()->isContributor() && !auth()->user()->isAdmin()) {
-            abort(403);
-        }
+        $this->authorize('create', Report::class);
+
         return view('reports.upload');
     }
 
     /**
-     * Store uploaded report file.
+     * Store uploaded report file on protected private local storage.
      */
     public function storeUpload(Request $request)
     {
-        if (!$request->user()->isContributor() && !$request->user()->isAdmin()) {
-            abort(403);
-        }
+        $this->authorize('create', Report::class);
 
         $request->validate([
             'title' => 'required|string|max:255',
@@ -123,42 +161,40 @@ class ReportController extends Controller
 
         $file = $request->file('file');
 
-        if (!in_array($file->getMimeType(), self::ALLOWED_MIMES)) {
-            return back()->withErrors(['file' => 'File type not allowed.']);
+        if (!in_array($file->getMimeType(), self::ALLOWED_MIMES, true)) {
+            return back()->withErrors(['file' => 'File type not allowed.'])->withInput();
         }
 
-        $timestamp = now()->timestamp;
-        $userId = Auth::id();
-        $originalName = $file->getClientOriginalName();
-        $extension = $file->getClientOriginalExtension();
-        $filename = "{$userId}_{$timestamp}_{uniqid()}.{$extension}";
+        $user = $request->user();
+        $extension = strtolower($file->getClientOriginalExtension());
+        $filename = $user->id . '_' . now()->timestamp . '_' . Str::uuid() . '.' . $extension;
 
-        $path = $file->storeAs('reports', $filename, 'public');
+        $path = $file->storeAs('reports', $filename, 'local');
 
         if (!$path) {
             return back()->withErrors(['file' => 'Failed to upload file.'])->withInput();
         }
 
-        $user = $request->user();
         $isAdmin = $user->isAdmin();
-        
+
         Report::create([
-            'user_id' => Auth::id(),
+            'user_id' => $user->id,
             'file_path' => $path,
-            'original_filename' => $originalName,
+            'original_filename' => $file->getClientOriginalName(),
             'file_type' => $file->getMimeType(),
             'file_size' => $file->getSize(),
             'title' => $request->title,
             'description' => $request->description,
+            'type' => 'custom',
             'status' => $isAdmin ? 'approved' : 'pending',
-            'approved_by' => $isAdmin ? Auth::id() : null,
+            'approved_by' => $isAdmin ? $user->id : null,
             'approved_at' => $isAdmin ? now() : null,
         ]);
 
-        $message = $isAdmin 
-            ? 'Report uploaded successfully!' 
+        $message = $isAdmin
+            ? 'Report uploaded successfully!'
             : 'Report uploaded successfully! Awaiting admin approval.';
-        
+
         return redirect()->route('reports.myUploads')->with('success', $message);
     }
 
@@ -167,14 +203,13 @@ class ReportController extends Controller
      */
     public function myUploads()
     {
-        if (!auth()->user()->isContributor() && !auth()->user()->isAdmin()) {
-            abort(403);
-        }
+        $this->authorize('create', Report::class);
 
         $reports = Auth::user()->reports()
             ->whereNotNull('file_size')
             ->latest()
             ->paginate(15);
+
         return view('reports.my-uploads', compact('reports'));
     }
 
@@ -188,10 +223,10 @@ class ReportController extends Controller
         }
 
         $pendingReports = Report::where('status', 'pending')
-            ->whereNotNull('file_size')
             ->with('user')
             ->latest()
             ->paginate(15);
+
         return view('reports.pending', compact('pendingReports'));
     }
 
@@ -208,11 +243,21 @@ class ReportController extends Controller
             'status' => 'approved',
             'approved_by' => Auth::id(),
             'approved_at' => now(),
+            'rejection_reason' => null,
         ]);
 
-        // Notify contributor
-        if ($report->user) {
-            \App\Models\UserNotification::create([
+        AuditLogger::log(
+            'report.approved',
+            "Report '{$report->title}' (#{$report->id}) was approved.",
+            'Report',
+            $report->id,
+            ['title' => $report->title, 'owner_id' => $report->user_id]
+        );
+
+        $submitterName = $report->user?->name ?? 'Contributor';
+
+        if ($report->user_id) {
+            UserNotification::create([
                 'user_id' => $report->user_id,
                 'title' => 'Report Approved',
                 'message' => "Your report '{$report->title}' has been approved.",
@@ -221,16 +266,21 @@ class ReportController extends Controller
             ]);
         }
 
-        // Notify all users about new approved report
-        $users = \App\Models\User::where('role', 'viewer')->get();
-        foreach ($users as $user) {
-            \App\Models\UserNotification::create([
-                'user_id' => $user->id,
+        $now = now();
+        $viewerIds = User::where('role', 'viewer')->where('is_active', true)->pluck('id');
+        if ($viewerIds->isNotEmpty()) {
+            $notifications = $viewerIds->map(fn ($viewerId) => [
+                'user_id' => $viewerId,
                 'title' => 'New Report Available',
-                'message' => "New report '{$report->title}' has been uploaded by {$report->user->name}.",
+                'message' => "New report '{$report->title}' has been uploaded by {$submitterName}.",
                 'type' => 'info',
                 'link' => route('reports.index'),
-            ]);
+                'is_read' => false,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ])->all();
+
+            UserNotification::insert($notifications);
         }
 
         return back()->with('success', 'Report approved successfully.');
@@ -249,18 +299,23 @@ class ReportController extends Controller
             'rejection_reason' => 'required|string|max:500',
         ]);
 
-        if (Storage::disk('public')->exists($report->file_path)) {
-            Storage::disk('public')->delete($report->file_path);
-        }
+        $this->deleteReportFile($report->file_path);
 
         $report->update([
             'status' => 'rejected',
             'rejection_reason' => $request->rejection_reason,
         ]);
 
-        // Notify contributor about rejection
-        if ($report->user) {
-            \App\Models\UserNotification::create([
+        AuditLogger::log(
+            'report.rejected',
+            "Report '{$report->title}' (#{$report->id}) was rejected.",
+            'Report',
+            $report->id,
+            ['reason' => $request->rejection_reason, 'owner_id' => $report->user_id]
+        );
+
+        if ($report->user_id) {
+            UserNotification::create([
                 'user_id' => $report->user_id,
                 'title' => 'Report Rejected',
                 'message' => "Your report '{$report->title}' was rejected: {$request->rejection_reason}",
@@ -273,23 +328,22 @@ class ReportController extends Controller
     }
 
     /**
-     * Download a report file.
+     * Download a report file from protected storage.
      */
     public function downloadUpload(Report $report)
     {
-        if ($report->user_id !== Auth::id() && !Auth::user()->isAdmin()) {
-            abort(403, 'Unauthorized access');
-        }
+        $this->authorize('downloadUpload', $report);
 
-        if (!Storage::disk('public')->exists($report->file_path)) {
-            abort(404, 'File not found');
-        }
+        $resolved = $this->resolveReportStorage($report);
 
-        return Storage::disk('public')->download($report->file_path, $report->original_filename);
+        return Storage::disk($resolved['disk'])->download(
+            $resolved['path'],
+            $report->original_filename ?: basename($resolved['path'])
+        );
     }
 
     /**
-     * Delete a report (only pending reports by contributor).
+     * Delete a pending report upload (owner only).
      */
     public function destroyUpload(Report $report)
     {
@@ -301,66 +355,64 @@ class ReportController extends Controller
             return back()->withErrors(['error' => 'Can only delete pending reports.']);
         }
 
-        if (Storage::disk('public')->exists($report->file_path)) {
-            Storage::disk('public')->delete($report->file_path);
-        }
-
+        $this->deleteReportFile($report->file_path);
         $report->delete();
 
         return redirect()->route('reports.myUploads')->with('success', 'Report deleted successfully.');
     }
 
     /**
-     * View a report file in browser.
+     * View an authorized report file in browser or download non-previewable formats.
      */
     public function view(Report $report)
     {
+        $this->authorize('view', $report);
+
         if (!$report->file_path) {
             return back()->with('error', 'No file attached to this report.');
         }
 
-        if (!Storage::disk('public')->exists($report->file_path)) {
-            abort(404, 'File not found');
+        $resolved = $this->resolveReportStorage($report);
+        $disk = $resolved['disk'];
+        $path = $resolved['path'];
+        $fullPath = Storage::disk($disk)->path($path);
+        $mimeType = Storage::disk($disk)->mimeType($path) ?: 'application/octet-stream';
+
+        if (in_array($mimeType, ['image/jpeg', 'image/png', 'application/pdf'], true)) {
+            return response()->file($fullPath, [
+                'Content-Type' => $mimeType,
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
         }
 
-        $filePath = Storage::disk('public')->path($report->file_path);
-        $mimeType = Storage::disk('public')->mimeType($report->file_path);
-
-        // For images, show directly
-        if (str_starts_with($mimeType, 'image/')) {
-            return response()->file($filePath);
-        }
-
-        // For PDFs, show in browser
-        if ($mimeType === 'application/pdf') {
-            return response()->file($filePath, ['Content-Type' => 'application/pdf']);
-        }
-
-        // For others, download
-        return Storage::disk('public')->download($report->file_path, $report->original_filename);
+        return Storage::disk($disk)->download(
+            $path,
+            $report->original_filename ?: basename($path)
+        );
     }
 
     public function download(Report $report)
     {
+        $this->authorize('download', $report);
+
         if (!$report->file_path) {
             return back()->with('error', 'No file attached to this report.');
         }
 
+        $resolved = $this->resolveReportStorage($report);
         $report->increment('download_count');
 
-        return response()->download(storage_path('app/public/' . $report->file_path));
+        return Storage::disk($resolved['disk'])->download(
+            $resolved['path'],
+            $report->original_filename ?: basename($resolved['path'])
+        );
     }
 
     public function destroy(Report $report)
     {
-        if (!auth()->user()->isAdmin() && auth()->id() !== $report->user_id) {
-            abort(403);
-        }
+        $this->authorize('delete', $report);
 
-        if ($report->file_path) {
-            Storage::disk('public')->delete($report->file_path);
-        }
-
+        $this->deleteReportFile($report->file_path);
         $report->delete();
 
         return back()->with('success', 'Report deleted.');
@@ -377,7 +429,7 @@ class ReportController extends Controller
             fputcsv($handle, ['Product', 'Category', 'Region', 'Price', 'Demand', 'Supply', 'Date', 'Source']);
 
             foreach ($rows as $row) {
-                fputcsv($handle, [
+                fputcsv($handle, array_map([MarketDataSpreadsheetService::class, 'sanitizeCell'], [
                     $row->product->name ?? '-',
                     $row->category->name ?? '-',
                     $row->location->state ?? '-',
@@ -386,7 +438,7 @@ class ReportController extends Controller
                     $row->supply_level,
                     optional($row->data_date)->format('Y-m-d'),
                     $row->source,
-                ]);
+                ]));
             }
 
             fclose($handle);
@@ -436,5 +488,40 @@ class ReportController extends Controller
         }
 
         return $query->latest('data_date');
+    }
+
+    /**
+     * Resolve the storage disk for a report file (local private first, public legacy fallback).
+     */
+    private function resolveReportStorage(Report $report): array
+    {
+        if (!$report->file_path) {
+            abort(404, 'File not found');
+        }
+
+        if (Storage::disk('local')->exists($report->file_path)) {
+            return ['disk' => 'local', 'path' => $report->file_path];
+        }
+
+        if (Storage::disk('public')->exists($report->file_path)) {
+            return ['disk' => 'public', 'path' => $report->file_path];
+        }
+
+        abort(404, 'File not found');
+    }
+
+    private function deleteReportFile(?string $filePath): void
+    {
+        if (!$filePath) {
+            return;
+        }
+
+        if (Storage::disk('local')->exists($filePath)) {
+            Storage::disk('local')->delete($filePath);
+        }
+
+        if (Storage::disk('public')->exists($filePath)) {
+            Storage::disk('public')->delete($filePath);
+        }
     }
 }
