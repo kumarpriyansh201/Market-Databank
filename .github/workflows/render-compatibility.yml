@@ -118,7 +118,9 @@ jobs:
               $class = preg_replace('/[^A-Za-z0-9_\\\\]/', '', (string) $case['class']);
               $name = preg_replace('/[^A-Za-z0-9_:\\-]/', '', (string) $case['name']);
               $type = preg_replace('/[^A-Za-z0-9_\\\\]/', '', (string) $failure['type']);
-              $summary = $class.'::'.$name.' ('.$type.')';
+              $failureText = (string) $failure;
+              $source = preg_match('~tests/Feature/[A-Za-z0-9_]+\\.php:\\d+~', $failureText, $match) ? $match[0] : 'source location unavailable';
+              $summary = $class.'::'.$name.' ('.$source.', '.$type.')';
               fwrite(STDERR, "::error title=PostgreSQL test failure::$summary\n");
               file_put_contents(getenv('GITHUB_STEP_SUMMARY'), '- `'.$summary."`\n", FILE_APPEND);
           }
