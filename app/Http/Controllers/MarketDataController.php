@@ -504,7 +504,13 @@ class MarketDataController extends Controller
         if ($request->filled('tag')) {
             $tagValue = $request->tag;
             $query->whereHas('tags', function ($q) use ($tagValue) {
-                $q->where('slug', $tagValue)->orWhere('tags.id', $tagValue);
+                $q->where(function ($tagQuery) use ($tagValue) {
+                    $tagQuery->where('slug', $tagValue);
+
+                    if (ctype_digit((string) $tagValue)) {
+                        $tagQuery->orWhere('tags.id', (int) $tagValue);
+                    }
+                });
             });
         }
         if ($request->filled('date_from')) {
