@@ -163,6 +163,9 @@ jobs:
             --env DB_SSLMODE=disable --env DB_CHARSET=utf8 \
             --env SESSION_DRIVER=database --env SESSION_ENCRYPT=true --env SESSION_SECURE_COOKIE=true \
             --env CACHE_STORE=database --env QUEUE_CONNECTION=sync --env LOG_CHANNEL=stderr \
+            --env HOSTED_DEMO_MODE=true --env HOSTED_DEMO_EMAIL_ENABLED=false \
+            --env HOSTED_DEMO_UPLOADS_ENABLED=false --env HOSTED_DEMO_SCHEDULING_ENABLED=false \
+            --env HOSTED_DEMO_MARKET_FEEDS_ENABLED=false --env HOSTED_DEMO_AI_ENABLED=false \
             market-databank-render-ci
           trap 'docker logs market-databank-render-ci >/dev/null 2>&1 || true; docker rm -f market-databank-render-ci >/dev/null 2>&1 || true' EXIT
           for attempt in $(seq 1 45); do
