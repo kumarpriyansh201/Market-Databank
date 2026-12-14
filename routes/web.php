@@ -88,12 +88,15 @@ Route::middleware('guest')->group(function () {
         ->middleware('throttle:auth-oauth')
         ->name('auth.google.callback');
     Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
-    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:auth-register');
+    Route::post('/register', [AuthController::class, 'register'])
+        ->middleware(['throttle:auth-register', 'hosted-demo-feature:email_enabled']);
 
     Route::get('/forgot-password', [AuthController::class, 'showForgotPassword'])->name('password.request');
-    Route::post('/forgot-password', [AuthController::class, 'sendResetLink'])->name('password.email')->middleware('throttle:auth-password');
+    Route::post('/forgot-password', [AuthController::class, 'sendResetLink'])
+        ->name('password.email')->middleware(['throttle:auth-password', 'hosted-demo-feature:email_enabled']);
     Route::get('/reset-password/{token}', [AuthController::class, 'showResetPassword'])->name('password.reset');
-    Route::post('/reset-password', [AuthController::class, 'resetPassword'])->name('password.update')->middleware('throttle:auth-password');
+    Route::post('/reset-password', [AuthController::class, 'resetPassword'])
+        ->name('password.update')->middleware(['throttle:auth-password', 'hosted-demo-feature:email_enabled']);
 });
 
 // Email Verification Routes
@@ -104,6 +107,7 @@ Route::middleware('auth')->group(function () {
         ->name('verification.verify');
     Route::post('/email/verification-notification', [AuthController::class, 'resendVerificationEmail'])
         ->middleware('throttle:6,1')
+        ->middleware('hosted-demo-feature:email_enabled')
         ->name('verification.send');
 
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
@@ -146,11 +150,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('/market-data/{marketData}', [MarketDataController::class, 'destroy'])->whereNumber('marketData')->name('market-data.destroy');
 
         // Bulk CSV/XLSX import
-        Route::get('/market-data/import', [MarketDataImportController::class, 'create'])->name('market-data.import');
-        Route::get('/market-data/import/template', [MarketDataImportController::class, 'downloadTemplate'])->name('market-data.import.template');
-        Route::post('/market-data/import/preview', [MarketDataImportController::class, 'preview'])->name('market-data.import.preview');
-        Route::post('/market-data/import/{batch}/remap', [MarketDataImportController::class, 'remapPreview'])->whereNumber('batch')->name('market-data.import.remap');
-        Route::post('/market-data/import/{batch}/confirm', [MarketDataImportController::class, 'confirm'])->whereNumber('batch')->name('market-data.import.confirm');
+        Route::middleware('hosted-demo-feature:uploads_enabled')->group(function () {
+            Route::get('/market-data/import', [MarketDataImportController::class, 'create'])->name('market-data.import');
+            Route::get('/market-data/import/template', [MarketDataImportController::class, 'downloadTemplate'])->name('market-data.import.template');
+            Route::post('/market-data/import/preview', [MarketDataImportController::class, 'preview'])->name('market-data.import.preview');
+            Route::post('/market-data/import/{batch}/remap', [MarketDataImportController::class, 'remapPreview'])->whereNumber('batch')->name('market-data.import.remap');
+            Route::post('/market-data/import/{batch}/confirm', [MarketDataImportController::class, 'confirm'])->whereNumber('batch')->name('market-data.import.confirm');
+        });
     });
 
     // Reports
@@ -166,11 +172,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('/reports/{report}', [ReportController::class, 'destroy'])->whereNumber('report')->name('reports.destroy');
 
         // Report file uploads
-        Route::get('/reports/upload/create', [ReportController::class, 'createUpload'])->name('reports.upload.create');
-        Route::post('/reports/upload', [ReportController::class, 'storeUpload'])->name('reports.upload.store');
-        Route::get('/reports/my-uploads', [ReportController::class, 'myUploads'])->name('reports.myUploads');
-        Route::get('/reports/upload/{report}/download', [ReportController::class, 'downloadUpload'])->whereNumber('report')->name('reports.upload.download');
-        Route::delete('/reports/upload/{report}', [ReportController::class, 'destroyUpload'])->whereNumber('report')->name('reports.upload.destroy');
+        Route::middleware('hosted-demo-feature:uploads_enabled')->group(function () {
+            Route::get('/reports/upload/create', [ReportController::class, 'createUpload'])->name('reports.upload.create');
+            Route::post('/reports/upload', [ReportController::class, 'storeUpload'])->name('reports.upload.store');
+            Route::get('/reports/my-uploads', [ReportController::class, 'myUploads'])->name('reports.myUploads');
+            Route::get('/reports/upload/{report}/download', [ReportController::class, 'downloadUpload'])->whereNumber('report')->name('reports.upload.download');
+            Route::delete('/reports/upload/{report}', [ReportController::class, 'destroyUpload'])->whereNumber('report')->name('reports.upload.destroy');
+        });
     });
 
     // Admin report approval routes
@@ -186,11 +194,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password');
     Route::post('/profile/password-setup/request', [ProfileController::class, 'requestPasswordSetup'])
         ->middleware('throttle:auth-password')
+        ->middleware('hosted-demo-feature:email_enabled')
         ->name('profile.password-setup.request');
     Route::get('/profile/password-setup/{token}', [ProfileController::class, 'showPasswordSetup'])
         ->name('profile.password-setup.show');
     Route::post('/profile/password-setup', [ProfileController::class, 'storePasswordSetup'])
         ->middleware('throttle:auth-password')
+        ->middleware('hosted-demo-feature:email_enabled')
         ->name('profile.password-setup.store');
 
     // Notifications

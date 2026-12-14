@@ -36,6 +36,10 @@ class PriceAlertController extends Controller
         ]);
 
         $wantsEmail = $request->boolean('notify_email');
+        if ($wantsEmail && config('hosted_demo.enabled') && !config('hosted_demo.email_enabled', false)) {
+            return response()->view('errors.hosted-demo-feature', ['feature' => 'Email delivery'], 503);
+        }
+
         if ($wantsEmail && !$request->user()->hasVerifiedEmail()) {
             return back()->withErrors([
                 'notify_email' => 'Please verify your email address before enabling optional email alerts.',

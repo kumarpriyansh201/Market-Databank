@@ -6,7 +6,8 @@ return [
     | Default AI Provider & Global Kill-Switch
     |--------------------------------------------------------------------------
     */
-    'enabled' => (bool) env('AI_ENABLED', env('APP_ENV', 'local') !== 'production'),
+    'enabled' => (bool) env('AI_ENABLED', env('APP_ENV', 'local') !== 'production')
+        && (!(bool) env('HOSTED_DEMO_MODE', false) || (bool) env('HOSTED_DEMO_AI_ENABLED', false)),
     'default_provider' => env('AI_PROVIDER', 'gemini'),
 
     /*

@@ -24,6 +24,14 @@ return new class extends Migration
         if (DB::getDriverName() === 'mysql') {
             DB::statement("ALTER TABLE market_data MODIFY COLUMN status ENUM('draft', 'pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending'");
         } else {
+            // PostgreSQL implements Laravel enums as VARCHAR plus a CHECK. Drop
+            // that generated constraint before changing the enum-backed column
+            // to a free-form status string; otherwise ALTER COLUMN fails because
+            // the check depends on its current type.
+            if (DB::getDriverName() === 'pgsql') {
+                DB::statement('ALTER TABLE market_data DROP CONSTRAINT IF EXISTS market_data_status_check');
+            }
+
             Schema::table('market_data', function (Blueprint $table) {
                 $table->string('status', 20)->default('pending')->change();
             });

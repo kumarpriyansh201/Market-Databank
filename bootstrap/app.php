@@ -12,7 +12,12 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $trustedProxies = array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) env('TRUSTED_PROXIES', '*')),
+        )));
         $middleware->trustProxies(
+            at: $trustedProxies,
             headers: Request::HEADER_X_FORWARDED_FOR
                 | Request::HEADER_X_FORWARDED_PORT
                 | Request::HEADER_X_FORWARDED_PROTO,
@@ -26,6 +31,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'isUser' => \App\Http\Middleware\IsUserMiddleware::class,
             'isContributor' => \App\Http\Middleware\IsContributorMiddleware::class,
             'active' => \App\Http\Middleware\EnsureUserIsActive::class,
+            'hosted-demo-feature' => \App\Http\Middleware\EnsureHostedDemoFeature::class,
         ]);
 
         $middleware->redirectGuestsTo(function (Request $request): string {

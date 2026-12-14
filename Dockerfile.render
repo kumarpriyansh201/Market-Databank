@@ -1,0 +1,50 @@
+# Single-container Render Free image: Nginx + PHP-FPM, sized conservatively for 512 MB.
+FROM node:22-bookworm-slim AS frontend
+WORKDIR /src
+COPY . .
+RUN npm ci --no-audit --no-fund && npm run build
+
+FROM php:8.4.28-fpm-bookworm AS runtime
+ENV APP_HOME=/var/www/html PORT=10000
+WORKDIR ${APP_HOME}
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates nginx supervisor libfreetype6 libjpeg62-turbo libpng16-16 libicu72 libzip4 libpq5 \
+        libfreetype6-dev libjpeg62-turbo-dev libpng-dev libicu-dev libzip-dev libxml2-dev libpq-dev \
+        $PHPIZE_DEPS \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install -j"$(nproc)" bcmath dom exif gd intl opcache pcntl pdo_mysql pdo_pgsql simplexml xml xmlreader xmlwriter zip \
+    && apt-get purge -y --auto-remove libfreetype6-dev libjpeg62-turbo-dev libpng-dev libicu-dev libzip-dev libxml2-dev libpq-dev $PHPIZE_DEPS \
+    && rm -rf /var/lib/apt/lists/* /etc/nginx/sites-enabled/default \
+    && groupadd --system --gid 10001 app \
+    && useradd --system --uid 10001 --gid app --home-dir /home/app --create-home --shell /usr/sbin/nologin app \
+    && cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
+
+COPY docker/render-fpm-pool.conf /usr/local/etc/php-fpm.d/www.conf
+COPY docker/render-php.ini /usr/local/etc/php/conf.d/99-render-demo.ini
+COPY docker/render-nginx.conf /etc/nginx/render.conf.template
+COPY docker/render-supervisord.conf /etc/supervisor/conf.d/render.conf
+COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --prefer-dist --no-interaction --no-progress --no-scripts --optimize-autoloader
+COPY --chown=app:app . .
+COPY --from=frontend --chown=app:app /src/public/build ./public/build
+COPY --chown=app:app docker/render-entrypoint.sh /usr/local/bin/render-entrypoint
+RUN composer dump-autoload --no-dev --classmap-authoritative --no-interaction \
+    && php artisan package:discover --ansi \
+    && php artisan storage:link \
+    && composer check-platform-reqs --no-dev \
+    && mkdir -p storage/app/private storage/app/public storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+    && chown -R app:app storage bootstrap/cache public/storage \
+    && chmod -R u=rwX,g=rX,o= storage bootstrap/cache \
+    && chmod o+x storage storage/app \
+    && chmod -R u=rwX,go=rX storage/app/public \
+    && chmod 0555 /usr/local/bin/render-entrypoint \
+    && rm -f /usr/local/bin/composer
+
+USER app:app
+EXPOSE 10000
+STOPSIGNAL SIGQUIT
+HEALTHCHECK --interval=30s --timeout=3s --start-period=45s --retries=3 CMD php -r '$s = @fsockopen("127.0.0.1", (int) (getenv("PORT") ?: 10000)); exit($s ? 0 : 1);'
+ENTRYPOINT ["/usr/local/bin/render-entrypoint"]
+CMD ["run"]

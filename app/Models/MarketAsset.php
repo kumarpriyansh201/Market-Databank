@@ -136,6 +136,10 @@ class MarketAsset extends Model
 
     public function allowsPublicDisplay(?ExternalMarketQuote $quote = null): bool
     {
+        if (config('hosted_demo.enabled') && !config('hosted_demo.market_feeds_enabled', false)) {
+            return false;
+        }
+
         $providerKey = $quote?->provider_key ?? $this->primary_provider;
         $spec = config("markets.providers.{$providerKey}", []);
         if (!(bool) ($spec['public_display_permitted'] ?? false)) {
@@ -155,6 +159,10 @@ class MarketAsset extends Model
 
     public function allowsAiTransmission(?ExternalMarketQuote $quote = null): bool
     {
+        if (config('hosted_demo.enabled') && !config('hosted_demo.market_feeds_enabled', false)) {
+            return false;
+        }
+
         $providerKey = $quote?->provider_key ?? $this->primary_provider;
         $spec = config("markets.providers.{$providerKey}", []);
         if (!(bool) ($spec['ai_transmission_permitted'] ?? false)) {

@@ -37,6 +37,14 @@ class ProfileController extends Controller
         $currentEmail = strtolower(trim((string) $user->email));
         $emailChanged = $newEmail !== $currentEmail;
 
+        if (config('hosted_demo.enabled') && $emailChanged && !config('hosted_demo.email_enabled', false)) {
+            return response()->view('errors.hosted-demo-feature', ['feature' => 'Email delivery'], 503);
+        }
+
+        if (config('hosted_demo.enabled') && $request->hasFile('avatar') && !config('hosted_demo.uploads_enabled', false)) {
+            return response()->view('errors.hosted-demo-feature', ['feature' => 'Persistent file uploads'], 503);
+        }
+
         if ($emailChanged) {
             if (!$user->has_local_password) {
                 return back()

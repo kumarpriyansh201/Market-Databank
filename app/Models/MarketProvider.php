@@ -72,6 +72,10 @@ class MarketProvider extends Model
 
     public function allowsProductionSync(): bool
     {
+        if (config('hosted_demo.enabled') && !config('hosted_demo.market_feeds_enabled', false)) {
+            return false;
+        }
+
         if (!app()->environment('production')) {
             return true;
         }

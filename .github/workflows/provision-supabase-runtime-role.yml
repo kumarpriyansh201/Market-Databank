@@ -1,0 +1,105 @@
+name: Provision Supabase runtime role (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_project_ref:
+        description: Type the exact Supabase project reference configured in the protected environment.
+        required: true
+        type: string
+      confirm_database:
+        description: Type the exact database name configured in the protected environment (normally postgres).
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-runtime-role-provisioning
+  cancel-in-progress: false
+
+jobs:
+  provision-runtime-role:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: supabase-provisioning
+    steps:
+      - name: Require explicit protected-environment approval marker
+        env:
+          ALLOW_ROLE_PROVISIONING: ${{ vars.ALLOW_ROLE_PROVISIONING }}
+        run: |
+          test "$ALLOW_ROLE_PROVISIONING" = 'I_APPROVE_RUNTIME_ROLE_PROVISIONING'
+      - name: Verify the manually confirmed target against protected settings
+        env:
+          INPUT_PROJECT_REF: ${{ inputs.confirm_project_ref }}
+          INPUT_DATABASE: ${{ inputs.confirm_database }}
+          EXPECTED_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          EXPECTED_DATABASE: ${{ vars.SUPABASE_DATABASE_NAME }}
+          POOLER_HOST: ${{ secrets.SUPABASE_POOLER_HOST }}
+          POOLER_USERNAME: ${{ secrets.SUPABASE_PROVISIONER_USERNAME }}
+        run: |
+          set -eu
+          test -n "$EXPECTED_PROJECT_REF"
+          test "$INPUT_PROJECT_REF" = "$EXPECTED_PROJECT_REF"
+          test -n "$EXPECTED_DATABASE"
+          test "$INPUT_DATABASE" = "$EXPECTED_DATABASE"
+          test "$INPUT_DATABASE" = 'postgres'
+          case "$POOLER_HOST" in *.pooler.supabase.com) ;; *) echo 'Configured host is not a Supabase pooler hostname.' >&2; exit 1 ;; esac
+          case "$POOLER_USERNAME" in "postgres.$EXPECTED_PROJECT_REF") ;; *) echo 'Provisioner username does not match the confirmed project reference.' >&2; exit 1 ;; esac
+      - name: Install PostgreSQL client
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends postgresql-client
+      - name: Verify target and grant runtime-only privileges
+        env:
+          PGHOST: ${{ secrets.SUPABASE_POOLER_HOST }}
+          PGPORT: '5432'
+          PGDATABASE: ${{ vars.SUPABASE_DATABASE_NAME }}
+          PGUSER: ${{ secrets.SUPABASE_PROVISIONER_USERNAME }}
+          PGPASSWORD: ${{ secrets.SUPABASE_PROVISIONER_PASSWORD }}
+          PGSSLMODE: require
+          EXPECTED_DATABASE: ${{ vars.SUPABASE_DATABASE_NAME }}
+          EXPECTED_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          RUNTIME_ROLE_PASSWORD: ${{ secrets.MARKET_DATABANK_RUNTIME_DB_PASSWORD }}
+        run: |
+          set -eu
+          test -n "$PGPASSWORD"
+          test -n "$RUNTIME_ROLE_PASSWORD"
+          test "${#RUNTIME_ROLE_PASSWORD}" -ge 32
+          target_db="$(psql -X -A -t -v ON_ERROR_STOP=1 -c 'SELECT current_database()')"
+          test "$target_db" = "$EXPECTED_DATABASE"
+          server_role="$(psql -X -A -t -v ON_ERROR_STOP=1 -c 'SELECT current_user')"
+          test "$server_role" = 'postgres'
+          existing_role="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_roles WHERE rolname = 'market_databank_app'")"
+          test "$existing_role" = '0'
+          public_relations="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r','p','v','m','S','f')")"
+          test "$public_relations" = '0'
+          echo 'Target database identity verified; no schema or records were changed before this point.'
+          # Build SQL in memory and pipe directly to psql. Password is SQL-escaped,
+          # never placed in workflow output, command arguments, or an artifact.
+          python3 - <<'PY' | psql -X --no-psqlrc -q -v ON_ERROR_STOP=1
+          import os, sys
+          password = os.environ['RUNTIME_ROLE_PASSWORD'].replace("'", "''")
+          sql = f"""
+          DO $provision$
+          BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'market_databank_app') THEN
+              RAISE EXCEPTION 'Runtime role already exists; refusing to alter credentials or grants.';
+            END IF;
+            EXECUTE format('CREATE ROLE market_databank_app LOGIN PASSWORD %L', '{password}');
+          END
+          $provision$;
+          ALTER ROLE market_databank_app NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+          GRANT CONNECT ON DATABASE postgres TO market_databank_app;
+          GRANT USAGE ON SCHEMA public TO market_databank_app;
+          GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO market_databank_app;
+          GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO market_databank_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO market_databank_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+            GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO market_databank_app;
+          """
+          sys.stdout.write(sql)
+          PY
+          unset PGPASSWORD RUNTIME_ROLE_PASSWORD
+          echo 'Runtime role provisioned with DML-only table/sequence permissions. No migration or data mutation was run.'

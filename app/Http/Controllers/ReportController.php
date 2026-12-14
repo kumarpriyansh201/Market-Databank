@@ -91,6 +91,10 @@ class ReportController extends Controller
             'file' => 'nullable|file|mimes:pdf,csv,xlsx|max:10240',
         ]);
 
+        if (config('hosted_demo.enabled') && $request->hasFile('file') && !config('hosted_demo.uploads_enabled', false)) {
+            return response()->view('errors.hosted-demo-feature', ['feature' => 'Persistent file uploads'], 503);
+        }
+
         $user = $request->user();
         $isAdmin = $user->isAdmin();
 

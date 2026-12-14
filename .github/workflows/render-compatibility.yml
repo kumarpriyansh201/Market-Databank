@@ -1,0 +1,146 @@
+name: Render and PostgreSQL compatibility
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-compatibility-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  postgres-and-container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: market_databank_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d market_databank_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Scan repository and history for secrets
+        run: >-
+          docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.24.2
+          detect --source=/repo --redact --no-banner --exit-code 1
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: bcmath, ctype, curl, dom, exif, fileinfo, gd, intl, mbstring, openssl, pdo_mysql, pdo_pgsql, tokenizer, xml, zip
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Install locked frontend dependencies and build
+        run: npm ci --no-audit --no-fund && npm run build
+      - name: Check dependency advisories
+        run: |
+          composer audit --no-dev
+          npm audit --omit=dev
+      - name: Verify migration sequence on disposable PostgreSQL
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_DATABASE: market_databank_test
+          DB_USERNAME: postgres
+          DB_PASSWORD: postgres
+          DB_SSLMODE: disable
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          CACHE_STORE: database
+          SESSION_DRIVER: database
+        run: |
+          php artisan config:clear
+          php artisan migrate --force --no-interaction
+          php artisan migrate:status --no-ansi | tee /tmp/market-databank-migration-status.txt
+          test "$(grep -c 'Ran' /tmp/market-databank-migration-status.txt)" -eq 37
+      - name: Run complete feature and authentication suite on PostgreSQL
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_DATABASE: market_databank_test
+          DB_USERNAME: postgres
+          DB_PASSWORD: postgres
+          DB_SSLMODE: disable
+          APP_ENV: testing
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          CACHE_STORE: database
+          SESSION_DRIVER: database
+        run: vendor/bin/phpunit --configuration=phpunit.pgsql.xml
+      - name: Seed only deterministic synthetic hosted-demo records
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: '5432'
+          DB_DATABASE: market_databank_test
+          DB_USERNAME: postgres
+          DB_PASSWORD: postgres
+          DB_SSLMODE: disable
+          APP_ENV: production
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          HOSTED_DEMO_MODE: 'true'
+          HOSTED_DEMO_EMAIL_ENABLED: 'false'
+          HOSTED_DEMO_UPLOADS_ENABLED: 'false'
+          HOSTED_DEMO_SCHEDULING_ENABLED: 'false'
+          HOSTED_DEMO_MARKET_FEEDS_ENABLED: 'false'
+          HOSTED_DEMO_AI_ENABLED: 'false'
+        run: php artisan db:seed --class=HostedDemoSeeder --force --no-interaction
+      - name: Verify container under Render-like constraints
+        env:
+          APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+        run: |
+          docker build --file Dockerfile.render --tag market-databank-render-ci .
+          docker run --detach --name market-databank-render-ci \
+            --network host --memory 512m --memory-swap 512m \
+            --env APP_KEY="$APP_KEY" \
+            --env APP_ENV=production --env APP_DEBUG=false \
+            --env APP_URL=https://market-databank-ci.example.test \
+            --env PORT=10000 \
+            --env DB_CONNECTION=pgsql --env DB_HOST=127.0.0.1 --env DB_PORT=5432 \
+            --env DB_DATABASE=market_databank_test --env DB_USERNAME=postgres --env DB_PASSWORD=postgres \
+            --env DB_SSLMODE=disable --env DB_CHARSET=utf8 \
+            --env SESSION_DRIVER=database --env SESSION_ENCRYPT=true --env SESSION_SECURE_COOKIE=true \
+            --env CACHE_STORE=database --env QUEUE_CONNECTION=sync --env LOG_CHANNEL=stderr \
+            market-databank-render-ci
+          trap 'docker logs market-databank-render-ci >/dev/null 2>&1 || true; docker rm -f market-databank-render-ci >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 45); do
+            if curl --fail --silent http://127.0.0.1:10000/up >/dev/null; then break; fi
+            if [ "$attempt" -eq 45 ]; then docker logs market-databank-render-ci; exit 1; fi
+            sleep 2
+          done
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:10000/up)" = 200
+          curl --silent --dump-header /tmp/market-databank-login-headers.txt \
+            --header 'X-Forwarded-Proto: http' http://127.0.0.1:10000/login >/dev/null
+          grep -Eiq '^set-cookie: .*laravel_session=.*;.*secure' /tmp/market-databank-login-headers.txt
+          if docker exec market-databank-render-ci php artisan markets:sync >/tmp/market-databank-disabled-feed.txt 2>&1; then
+            echo 'Hosted demo unexpectedly allowed market synchronization.' >&2; exit 1
+          fi
+          grep -q 'External market feeds are disabled in hosted demo mode' /tmp/market-databank-disabled-feed.txt
+          docker exec market-databank-render-ci php artisan schedule:list | tee /tmp/market-databank-schedule.txt
+          grep -q 'No scheduled tasks have been defined' /tmp/market-databank-schedule.txt
+          test "$(docker inspect --format '{{.HostConfig.Memory}}' market-databank-render-ci)" = 536870912
+          test "$(docker inspect --format '{{.State.OOMKilled}}' market-databank-render-ci)" = false
+          docker stats --no-stream --format '{{.MemUsage}}' market-databank-render-ci
+      - name: Verify MariaDB and repository diff remain untouched by CI setup
+        run: git diff --check

@@ -39,6 +39,15 @@ class MarketSyncService
      */
     public function syncAllDueProviders(bool $force = false): array
     {
+        if (config('hosted_demo.enabled') && !config('hosted_demo.market_feeds_enabled', false)) {
+            return [
+                'synced_providers' => 0,
+                'updated_quotes' => 0,
+                'alerts_triggered' => 0,
+                'errors' => ['hosted_demo' => 'External market feeds are disabled in hosted demo mode.'],
+            ];
+        }
+
         $this->ensureCatalogueSeeded();
 
         $summary = [
@@ -92,6 +101,15 @@ class MarketSyncService
      */
     public function syncProvider(string $providerKey, bool $force = false): array
     {
+        if (config('hosted_demo.enabled') && !config('hosted_demo.market_feeds_enabled', false)) {
+            return [
+                'status' => 'disabled',
+                'updated_quotes' => 0,
+                'alerts_triggered' => 0,
+                'error' => 'External market feeds are disabled in hosted demo mode.',
+            ];
+        }
+
         $this->ensureCatalogueSeeded();
 
         if ($providerKey === 'rss_news') {
@@ -402,6 +420,15 @@ class MarketSyncService
      */
     public function syncNews(bool $force = false): array
     {
+        if (config('hosted_demo.enabled') && !config('hosted_demo.market_feeds_enabled', false)) {
+            return [
+                'status' => 'disabled',
+                'inserted' => 0,
+                'skipped_duplicates' => 0,
+                'error' => 'External news feeds are disabled in hosted demo mode.',
+            ];
+        }
+
         $this->ensureCatalogueSeeded();
 
         $providerModel = MarketProvider::query()->where('provider_key', 'rss_news')->first();
