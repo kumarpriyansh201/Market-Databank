@@ -16,11 +16,6 @@ on:
         required: true
         default: false
         type: boolean
-      provision_first_admin:
-        description: Optionally create the initial admin from protected email/password secrets (not logged).
-        required: true
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -202,69 +197,6 @@ jobs:
           MARKETS_ALLOW_COINGECKO_NONCOMMERCIAL: 'false'
           QUEUE_CONNECTION: sync
         run: php artisan db:seed --class=HostedDemoSeeder --force --no-interaction
-
-      - name: Optionally provision the first admin without logging credentials
-        if: ${{ inputs.provision_first_admin }}
-        env:
-          APP_ENV: production
-          APP_DEBUG: 'false'
-          DB_CONNECTION: pgsql
-          DB_HOST: ${{ secrets.SUPABASE_POOLER_HOST }}
-          DB_PORT: '5432'
-          DB_DATABASE: ${{ vars.SUPABASE_DATABASE_NAME }}
-          DB_USERNAME: market_databank_app.${{ vars.SUPABASE_PROJECT_REF }}
-          DB_PASSWORD: ${{ secrets.MARKET_DATABANK_RUNTIME_DB_PASSWORD }}
-          DB_CHARSET: utf8
-          DB_SSLMODE: verify-full
-          DB_SSLROOTCERT: ${{ runner.temp }}/supabase-root-ca.crt
-          PGSSLROOTCERT: ${{ runner.temp }}/supabase-root-ca.crt
-          CACHE_STORE: array
-          SESSION_DRIVER: array
-          FIRST_ADMIN_EMAIL: ${{ secrets.MARKET_DATABANK_FIRST_ADMIN_EMAIL }}
-          FIRST_ADMIN_PASSWORD: ${{ secrets.MARKET_DATABANK_FIRST_ADMIN_PASSWORD }}
-        run: |
-          set -euo pipefail
-          php <<'PHP'
-          <?php
-          require 'vendor/autoload.php';
-          $app = require 'bootstrap/app.php';
-          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
-
-          $email = strtolower(trim((string) getenv('FIRST_ADMIN_EMAIL')));
-          $password = (string) getenv('FIRST_ADMIN_PASSWORD');
-          $runtimePassword = (string) getenv('DB_PASSWORD');
-
-          if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
-              fwrite(STDERR, "Protected first-admin email secret is missing or invalid.\n");
-              exit(1);
-          }
-          if (strlen($password) < 20 || hash_equals($runtimePassword, $password)) {
-              fwrite(STDERR, "First-admin password must be at least 20 characters and distinct from the database password.\n");
-              exit(1);
-          }
-
-          $existing = App\Models\User::query()->whereRaw('LOWER(email) = ?', [$email])->first();
-          if ($existing) {
-              if ($existing->isAdmin() && $existing->is_active && $existing->hasVerifiedEmail() && $existing->has_local_password) {
-                  fwrite(STDOUT, "Initial admin already exists; no account or credential changes were made.\n");
-                  exit(0);
-              }
-              fwrite(STDERR, "An account already uses the protected first-admin email; refusing to promote or overwrite it.\n");
-              exit(1);
-          }
-
-          App\Models\User::query()->create([
-              'name' => 'Market Databank Administrator',
-              'email' => $email,
-              'password' => Illuminate\Support\Facades\Hash::make($password),
-              'has_local_password' => true,
-              'role' => 'admin',
-              'is_active' => true,
-              'email_verified_at' => now(),
-          ]);
-
-          fwrite(STDOUT, "Initial admin account created. Password and email are not printed.\n");
-          PHP
 
       - name: Verify runtime-role authentication and synthetic data
         env:
