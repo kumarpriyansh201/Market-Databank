@@ -77,16 +77,8 @@ jobs:
           APP_DEBUG: 'false'
           PORT: '10000'
         run: |
-          docker run --rm --entrypoint /bin/sh market-databank-render-ci -ec '
-            test "$(id -u)" = 10001
-            for path in /tmp/nginx /tmp/runtime /tmp/nginx/client_body /tmp/nginx/proxy /tmp/nginx/fastcgi /tmp/nginx/uwsgi /tmp/nginx/scgi /var/www/html/storage /var/www/html/bootstrap/cache; do
-              test -d "$path" && test -w "$path"
-            done
-            test "$(stat -c %a /tmp/nginx)" = 700
-            test "$(stat -c %a /tmp/runtime)" = 700
-            test -r /etc/nginx/fastcgi_params
-          '
           docker run --rm \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
             --env APP_KEY="$APP_KEY" --env APP_URL="$APP_URL" \
             --env APP_DEBUG="$APP_DEBUG" --env PORT="$PORT" \
             --env SUPABASE_DB_CA_CERT_BASE64="$TEST_SUPABASE_DB_CA_CERT_BASE64" \
@@ -186,6 +178,7 @@ jobs:
         run: |
           docker run --detach --name market-databank-render-ci \
             --network host --memory 512m --memory-swap 512m \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 \
             --env APP_KEY="$APP_KEY" \
             --env APP_ENV=production --env APP_DEBUG=false \
             --env APP_URL=https://market-databank-ci.example.test \
@@ -200,8 +193,7 @@ jobs:
             --env HOSTED_DEMO_MODE=true --env HOSTED_DEMO_EMAIL_ENABLED=false \
             --env HOSTED_DEMO_UPLOADS_ENABLED=false --env HOSTED_DEMO_SCHEDULING_ENABLED=false \
             --env HOSTED_DEMO_MARKET_FEEDS_ENABLED=false --env HOSTED_DEMO_AI_ENABLED=false \
-            --entrypoint /bin/sh market-databank-render-ci -ec \
-            'rm -rf /tmp/runtime; test ! -e /tmp/runtime; exec /usr/local/bin/render-entrypoint run'
+            market-databank-render-ci
           cleanup_container() {
             result=$?
             trap - EXIT
@@ -221,30 +213,71 @@ jobs:
             echo "FAILED ASSERTION: $1" >&2
             exit 1
           }
-          if ! docker exec market-databank-render-ci /bin/sh -ec '
-            test "$(id -u)" = 10001
-            test -d /tmp/runtime && test -w /tmp/runtime
-            test "$(stat -c %u /tmp/runtime)" = 10001
-            test "$(stat -c %a /tmp/runtime)" = 700
-            test "$(stat -c %a /tmp/runtime/supabase-ca.crt)" = 600
-            openssl x509 -in /tmp/runtime/supabase-ca.crt -noout >/dev/null 2>&1
-          '; then
-            fail_assertion 'Runtime CA initialization failed from a missing /tmp/runtime directory or had incorrect UID, permissions, or certificate format.'
-          fi
-          for attempt in $(seq 1 45); do
-            if curl --fail --silent http://127.0.0.1:10000/up >/dev/null; then break; fi
-            if [ "$attempt" -eq 45 ]; then fail_assertion 'GET /up did not return HTTP 200 before timeout.'; fi
-            sleep 2
-          done
-          up_status="$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:10000/up)" \
-            || fail_assertion 'Could not read HTTP status from GET /up.'
-          [ "$up_status" = 200 ] || fail_assertion "GET /up returned HTTP ${up_status}; expected HTTP 200."
-          login_status="$(curl --silent --show-error --dump-header /tmp/market-databank-login-headers.txt \
-            --output /dev/null --write-out '%{http_code}' \
-            --header 'X-Forwarded-Proto: http' http://127.0.0.1:10000/login)" \
-            || fail_assertion 'GET /login failed before an HTTP response was received.'
-          [ "$login_status" = 200 ] || fail_assertion "GET /login returned HTTP ${login_status}; expected HTTP 200."
-          if ! awk -F';' -v cookie="$SESSION_COOKIE" '
+          assert_runtime_layout() {
+            if ! docker exec market-databank-render-ci /bin/sh -ec '
+              test "$(id -u)" = 10001
+              for path in \
+                /tmp/nginx \
+                /tmp/nginx/client_body \
+                /tmp/nginx/proxy \
+                /tmp/nginx/fastcgi \
+                /tmp/nginx/uwsgi \
+                /tmp/nginx/scgi \
+                /tmp/runtime \
+                /tmp/runtime/php-upload \
+                /var/www/html/storage \
+                /var/www/html/storage/app \
+                /var/www/html/storage/app/private \
+                /var/www/html/storage/app/public \
+                /var/www/html/storage/framework \
+                /var/www/html/storage/framework/cache/data \
+                /var/www/html/storage/framework/sessions \
+                /var/www/html/storage/framework/views \
+                /var/www/html/storage/logs \
+                /var/www/html/bootstrap/cache; do
+                test -d "$path" && test -w "$path"
+                test "$(stat -c %u "$path")" = 10001
+                test "$(stat -c %a "$path")" = 700
+              done
+              for path in \
+                /tmp/nginx/nginx.pid \
+                /tmp/runtime/nginx.conf \
+                /tmp/runtime/supabase-ca.crt \
+                /tmp/runtime/supervisord.pid \
+                /tmp/runtime/php-fpm.pid; do
+                test -f "$path"
+                test "$(stat -c %u "$path")" = 10001
+              done
+              test "$(stat -c %a /tmp/runtime/nginx.conf)" = 600
+              test "$(stat -c %a /tmp/runtime/supabase-ca.crt)" = 600
+              openssl x509 -in /tmp/runtime/supabase-ca.crt -noout >/dev/null 2>&1
+              test -S /tmp/runtime/supervisord.sock
+              test "$(stat -c %u /tmp/runtime/supervisord.sock)" = 10001
+              test "$(stat -c %a /tmp/runtime/supervisord.sock)" = 600
+              test -w /dev/null && test -e /dev/stdout && test -e /dev/stderr
+              test -e /proc/self/fd/2
+            '; then
+              fail_assertion 'Runtime path ownership, mode, PID, socket, log endpoint, or CA validation failed.'
+            fi
+            echo 'Verified Nginx PID and five temp paths; Supervisor PID/socket/log paths; PHP-FPM PID/temp/log paths; CA file; Laravel storage/cache paths (UID 10001).'
+          }
+          wait_for_health() {
+            for attempt in $(seq 1 45); do
+              if curl --fail --silent http://127.0.0.1:10000/up >/dev/null; then break; fi
+              if [ "$attempt" -eq 45 ]; then fail_assertion 'GET /up did not return HTTP 200 before timeout.'; fi
+              sleep 2
+            done
+            up_status="$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:10000/up)" \
+              || fail_assertion 'Could not read HTTP status from GET /up.'
+            [ "$up_status" = 200 ] || fail_assertion "GET /up returned HTTP ${up_status}; expected HTTP 200."
+          }
+          verify_secure_login() {
+            login_status="$(curl --silent --show-error --dump-header /tmp/market-databank-login-headers.txt \
+              --output /dev/null --write-out '%{http_code}' \
+              --header 'X-Forwarded-Proto: http' http://127.0.0.1:10000/login)" \
+              || fail_assertion 'GET /login failed before an HTTP response was received.'
+            [ "$login_status" = 200 ] || fail_assertion "GET /login returned HTTP ${login_status}; expected HTTP 200."
+            if ! awk -F';' -v cookie="$SESSION_COOKIE" '
             function trim(value) {
               gsub(/^[[:space:]]+|[[:space:][:cntrl:]]+$/, "", value)
               return value
@@ -257,9 +290,18 @@ jobs:
               }
             }
             END { exit !(secure && http_only && same_site) }
-          ' /tmp/market-databank-login-headers.txt; then
-            fail_assertion 'GET /login did not set the configured session cookie with Secure, HttpOnly, and SameSite=Lax; cookie values are intentionally not logged.'
-          fi
+            ' /tmp/market-databank-login-headers.txt; then
+              fail_assertion 'GET /login did not set the configured session cookie with Secure, HttpOnly, and SameSite=Lax; cookie values are intentionally not logged.'
+            fi
+          }
+          wait_for_health
+          assert_runtime_layout
+          verify_secure_login
+          docker restart --time 30 market-databank-render-ci >/dev/null \
+            || fail_assertion 'Container did not restart cleanly.'
+          wait_for_health
+          assert_runtime_layout
+          verify_secure_login
           if docker exec market-databank-render-ci php artisan markets:sync >/tmp/market-databank-disabled-feed.txt 2>&1; then
             fail_assertion 'Hosted demo unexpectedly allowed market synchronization.'
           fi

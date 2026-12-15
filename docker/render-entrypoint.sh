@@ -15,6 +15,57 @@ if [ "${APP_DEBUG:-false}" != "false" ]; then
     echo "APP_DEBUG must be false." >&2
     exit 1
 fi
+umask 077
+
+# /tmp may be a fresh tmpfs on every start. Prepare the entire runtime layout
+# before writing the Supabase CA, generating Nginx config, or starting services.
+current_uid="$(id -u)"
+prepare_private_dir() {
+    path="$1"
+    if [ -L "$path" ]; then
+        echo "Runtime directory must not be a symbolic link: $path" >&2
+        exit 1
+    fi
+    if [ ! -d "$path" ]; then
+        (umask 077 && mkdir -p "$path") || {
+            echo "Could not create runtime directory: $path" >&2
+            exit 1
+        }
+    fi
+    owner_uid="$(stat -c '%u' "$path")"
+    if [ "$owner_uid" != "$current_uid" ]; then
+        echo "Runtime directory is not owned by the application user: $path" >&2
+        exit 1
+    fi
+    chmod 0700 "$path"
+    if [ ! -w "$path" ]; then
+        echo "Runtime directory is not writable by the application user: $path" >&2
+        exit 1
+    fi
+}
+
+for path in \
+    /tmp/nginx \
+    /tmp/nginx/client_body \
+    /tmp/nginx/proxy \
+    /tmp/nginx/fastcgi \
+    /tmp/nginx/uwsgi \
+    /tmp/nginx/scgi \
+    /tmp/runtime \
+    /tmp/runtime/php-upload \
+    "$APP_HOME/storage" \
+    "$APP_HOME/storage/app" \
+    "$APP_HOME/storage/app/private" \
+    "$APP_HOME/storage/app/public" \
+    "$APP_HOME/storage/framework" \
+    "$APP_HOME/storage/framework/cache" \
+    "$APP_HOME/storage/framework/cache/data" \
+    "$APP_HOME/storage/framework/sessions" \
+    "$APP_HOME/storage/framework/views" \
+    "$APP_HOME/storage/logs" \
+    "$APP_HOME/bootstrap/cache"; do
+    prepare_private_dir "$path"
+done
 
 # Use Supabase's database CA rather than assuming the pooler CA is in the
 # container's generic system trust bundle. Keep the file private and fail closed.
@@ -23,27 +74,6 @@ if [ -z "${SUPABASE_DB_CA_CERT_BASE64:-}" ]; then
     exit 1
 fi
 runtime_dir=/tmp/runtime
-if [ -L "$runtime_dir" ]; then
-    echo "Runtime certificate directory must not be a symbolic link." >&2
-    exit 1
-fi
-if [ ! -d "$runtime_dir" ]; then
-    (umask 077 && mkdir "$runtime_dir") || {
-        echo "Could not create the runtime certificate directory." >&2
-        exit 1
-    }
-fi
-runtime_uid="$(stat -c '%u' "$runtime_dir")"
-current_uid="$(id -u)"
-if [ "$runtime_uid" != "$current_uid" ]; then
-    echo "Runtime certificate directory is not owned by the application user." >&2
-    exit 1
-fi
-chmod 0700 "$runtime_dir"
-if [ ! -w "$runtime_dir" ]; then
-    echo "Runtime certificate directory is not writable by the application user." >&2
-    exit 1
-fi
 printf '%s' "$SUPABASE_DB_CA_CERT_BASE64" | base64 --decode > "$runtime_dir/supabase-ca.crt"
 unset SUPABASE_DB_CA_CERT_BASE64
 chmod 0600 "$runtime_dir/supabase-ca.crt"
@@ -84,7 +114,7 @@ if [ "$port" -lt 1024 ] || [ "$port" -gt 65535 ]; then
     exit 1
 fi
 
-sed "s/\${PORT}/$port/g" /etc/nginx/render.conf.template > /tmp/nginx.conf
+sed "s/\${PORT}/$port/g" /etc/nginx/render.conf.template > /tmp/runtime/nginx.conf
 php artisan config:cache
 
 # A trusted operator can run a one-off Artisan task using the same runtime image,
@@ -94,7 +124,7 @@ if [ "${1:-}" = "artisan" ]; then
     exec php artisan "$@"
 fi
 
-nginx -t -c /tmp/nginx.conf
+nginx -t -c /tmp/runtime/nginx.conf
 if [ "${1:-}" = "validate" ]; then
     exit 0
 fi
