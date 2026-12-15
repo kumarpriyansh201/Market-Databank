@@ -158,7 +158,7 @@ class AuthController extends Controller
                 ->withErrors(['email' => 'Unable to fetch your Google account details.']);
         }
 
-        if ($verifiedFlag !== null && !filter_var($verifiedFlag, FILTER_VALIDATE_BOOLEAN)) {
+        if ($verifiedFlag === null || !filter_var($verifiedFlag, FILTER_VALIDATE_BOOLEAN)) {
             return redirect()
                 ->route('login')
                 ->withErrors(['email' => 'Your Google email address must be verified before signing in.']);

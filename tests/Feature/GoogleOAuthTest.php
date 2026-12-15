@@ -95,6 +95,30 @@ class GoogleOAuthTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_hosted_demo_google_sign_in_requires_an_explicit_verified_email_claim(): void
+    {
+        config([
+            'hosted_demo.enabled' => true,
+            'hosted_demo.email_enabled' => false,
+        ]);
+
+        $socialiteUser = new SocialiteUser();
+        $socialiteUser->id = 'goog-no-verification-claim';
+        $socialiteUser->email = 'missing-claim@example.test';
+        $socialiteUser->name = 'Missing Claim';
+        $socialiteUser->user = [
+            'sub' => 'goog-no-verification-claim',
+            'email' => 'missing-claim@example.test',
+        ];
+        $this->mockSocialiteGoogleUser($socialiteUser);
+
+        $this->get(route('auth.google.callback'))
+            ->assertRedirect(route('login'))
+            ->assertSessionHasErrors('email');
+        $this->assertGuest();
+        $this->assertDatabaseMissing('users', ['email' => 'missing-claim@example.test']);
+    }
+
     public function test_existing_contributor_links_google_without_duplicates_or_role_change(): void
     {
         $contributor = User::factory()->create([
