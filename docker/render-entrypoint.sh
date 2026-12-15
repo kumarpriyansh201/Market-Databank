@@ -22,15 +22,37 @@ if [ -z "${SUPABASE_DB_CA_CERT_BASE64:-}" ]; then
     echo "SUPABASE_DB_CA_CERT_BASE64 must contain the Supabase database CA certificate." >&2
     exit 1
 fi
-printf '%s' "$SUPABASE_DB_CA_CERT_BASE64" | base64 --decode > /tmp/runtime/supabase-ca.crt
+runtime_dir=/tmp/runtime
+if [ -L "$runtime_dir" ]; then
+    echo "Runtime certificate directory must not be a symbolic link." >&2
+    exit 1
+fi
+if [ ! -d "$runtime_dir" ]; then
+    (umask 077 && mkdir "$runtime_dir") || {
+        echo "Could not create the runtime certificate directory." >&2
+        exit 1
+    }
+fi
+runtime_uid="$(stat -c '%u' "$runtime_dir")"
+current_uid="$(id -u)"
+if [ "$runtime_uid" != "$current_uid" ]; then
+    echo "Runtime certificate directory is not owned by the application user." >&2
+    exit 1
+fi
+chmod 0700 "$runtime_dir"
+if [ ! -w "$runtime_dir" ]; then
+    echo "Runtime certificate directory is not writable by the application user." >&2
+    exit 1
+fi
+printf '%s' "$SUPABASE_DB_CA_CERT_BASE64" | base64 --decode > "$runtime_dir/supabase-ca.crt"
 unset SUPABASE_DB_CA_CERT_BASE64
-chmod 0600 /tmp/runtime/supabase-ca.crt
-if ! openssl x509 -in /tmp/runtime/supabase-ca.crt -noout >/dev/null 2>&1; then
-    rm -f /tmp/runtime/supabase-ca.crt
+chmod 0600 "$runtime_dir/supabase-ca.crt"
+if ! openssl x509 -in "$runtime_dir/supabase-ca.crt" -noout >/dev/null 2>&1; then
+    rm -f "$runtime_dir/supabase-ca.crt"
     echo "Supabase database CA certificate is invalid or unreadable." >&2
     exit 1
 fi
-export DB_SSLROOTCERT=/tmp/runtime/supabase-ca.crt
+export DB_SSLROOTCERT="$runtime_dir/supabase-ca.crt"
 
 # This target is intentionally a constrained public demo. Runtime dashboard
 # overrides cannot accidentally turn unsupported operations back on.

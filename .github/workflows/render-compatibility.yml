@@ -60,6 +60,16 @@ jobs:
           npm audit --omit=dev
       - name: Build Render image
         run: docker build --file Dockerfile.render --tag market-databank-render-ci .
+      - name: Generate an ephemeral test CA for Render startup checks
+        run: |
+          set -euo pipefail
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -keyout "$RUNNER_TEMP/test-supabase-ca.key" \
+            -out "$RUNNER_TEMP/test-supabase-ca.crt" \
+            -subj '/CN=Market Databank CI Test CA' >/dev/null 2>&1
+          chmod 0600 "$RUNNER_TEMP/test-supabase-ca.key" "$RUNNER_TEMP/test-supabase-ca.crt"
+          printf 'TEST_SUPABASE_DB_CA_CERT_BASE64=%s\n' \
+            "$(base64 --wrap=0 "$RUNNER_TEMP/test-supabase-ca.crt")" >> "$GITHUB_ENV"
       - name: Validate runtime permissions and generated Nginx configuration
         env:
           APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
@@ -79,6 +89,7 @@ jobs:
           docker run --rm \
             --env APP_KEY="$APP_KEY" --env APP_URL="$APP_URL" \
             --env APP_DEBUG="$APP_DEBUG" --env PORT="$PORT" \
+            --env SUPABASE_DB_CA_CERT_BASE64="$TEST_SUPABASE_DB_CA_CERT_BASE64" \
             market-databank-render-ci validate
       - name: Verify migration sequence on disposable PostgreSQL
         env:
@@ -185,10 +196,12 @@ jobs:
             --env SESSION_DRIVER=database --env SESSION_ENCRYPT=true --env SESSION_SECURE_COOKIE=true \
             --env SESSION_COOKIE="$SESSION_COOKIE" \
             --env CACHE_STORE=database --env QUEUE_CONNECTION=sync --env LOG_CHANNEL=stderr \
+            --env SUPABASE_DB_CA_CERT_BASE64="$TEST_SUPABASE_DB_CA_CERT_BASE64" \
             --env HOSTED_DEMO_MODE=true --env HOSTED_DEMO_EMAIL_ENABLED=false \
             --env HOSTED_DEMO_UPLOADS_ENABLED=false --env HOSTED_DEMO_SCHEDULING_ENABLED=false \
             --env HOSTED_DEMO_MARKET_FEEDS_ENABLED=false --env HOSTED_DEMO_AI_ENABLED=false \
-            market-databank-render-ci
+            --entrypoint /bin/sh market-databank-render-ci -ec \
+            'rm -rf /tmp/runtime; test ! -e /tmp/runtime; exec /usr/local/bin/render-entrypoint run'
           cleanup_container() {
             result=$?
             trap - EXIT
@@ -208,6 +221,16 @@ jobs:
             echo "FAILED ASSERTION: $1" >&2
             exit 1
           }
+          if ! docker exec market-databank-render-ci /bin/sh -ec '
+            test "$(id -u)" = 10001
+            test -d /tmp/runtime && test -w /tmp/runtime
+            test "$(stat -c %u /tmp/runtime)" = 10001
+            test "$(stat -c %a /tmp/runtime)" = 700
+            test "$(stat -c %a /tmp/runtime/supabase-ca.crt)" = 600
+            openssl x509 -in /tmp/runtime/supabase-ca.crt -noout >/dev/null 2>&1
+          '; then
+            fail_assertion 'Runtime CA initialization failed from a missing /tmp/runtime directory or had incorrect UID, permissions, or certificate format.'
+          fi
           for attempt in $(seq 1 45); do
             if curl --fail --silent http://127.0.0.1:10000/up >/dev/null; then break; fi
             if [ "$attempt" -eq 45 ]; then fail_assertion 'GET /up did not return HTTP 200 before timeout.'; fi
