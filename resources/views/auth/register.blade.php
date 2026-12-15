@@ -203,19 +203,20 @@
             <a href="{{ route('auth.google.redirect') }}" class="btn-google-login mb-2">
                 <i class="fab fa-google me-2" style="color:#ea4335"></i> Continue with Google
             </a>
-            <div class="auth-divider">or</div>
+            @if($emailRegistrationAvailable)
+                <div class="auth-divider">or</div>
 
-            @if($errors->any())
-                <div class="alert alert-danger py-2 px-3" style="border-radius:10px;font-size:0.85rem;border:none;background:#fee2e2;color:#991b1b;">
-                    <ul class="mb-0 ps-3">
-                        @foreach($errors->all() as $error)
-                            <li>{{ $error }}</li>
-                        @endforeach
-                    </ul>
-                </div>
-            @endif
+                @if($errors->any())
+                    <div class="alert alert-danger py-2 px-3" style="border-radius:10px;font-size:0.85rem;border:none;background:#fee2e2;color:#991b1b;">
+                        <ul class="mb-0 ps-3">
+                            @foreach($errors->all() as $error)
+                                <li>{{ $error }}</li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @endif
 
-            <form method="POST" action="{{ route('register') }}" data-loading-text="Creating Account...">
+                <form method="POST" action="{{ route('register') }}" data-loading-text="Creating Account...">
                 @csrf
                 <div class="form-floating mb-3">
                     <input type="text" class="form-control" id="name" name="name" value="{{ old('name') }}" placeholder="Full Name" required>
@@ -254,7 +255,12 @@
                 <button type="submit" class="btn btn-register">
                     <i class="fas fa-user-plus me-2"></i> Create Account
                 </button>
-            </form>
+                </form>
+            @else
+                <div class="alert alert-info mt-3" role="status">
+                    Email sign-up is temporarily unavailable because this hosted demo cannot deliver verification email. Email verification is required to access accounts. Continue with verified Google sign-in or try again later.
+                </div>
+            @endif
 
             <p class="text-center mt-4" style="font-size:0.9rem;color:#64748b;">
                 Already have an account? <a href="{{ route('login') }}" class="auth-link">Sign In</a>

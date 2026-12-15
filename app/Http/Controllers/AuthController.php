@@ -107,7 +107,9 @@ class AuthController extends Controller
 
     public function showRegister()
     {
-        return view('auth.register');
+        return view('auth.register', [
+            'emailRegistrationAvailable' => !config('hosted_demo.enabled') || config('hosted_demo.email_enabled'),
+        ]);
     }
 
     public function redirectToGoogle()
