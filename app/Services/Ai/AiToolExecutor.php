@@ -25,7 +25,7 @@ class AiToolExecutor
      */
     public function toolDefinitions(): array
     {
-        return [
+        $definitions = [
             [
                 'name' => 'get_market_quotes',
                 'description' => 'Retrieve latest external market quotes (crypto, currency exchange rates, spot commodities, and configured equities) with source attribution and freshness status.',
@@ -133,6 +133,16 @@ class AiToolExecutor
                 ],
             ],
         ];
+
+        if (config('hosted_demo.enabled')) {
+            $privateDataTools = ['search_authorized_datasets', 'analyze_authorized_dataset'];
+            $definitions = array_values(array_filter(
+                $definitions,
+                fn (array $definition) => !in_array($definition['name'] ?? '', $privateDataTools, true)
+            ));
+        }
+
+        return $definitions;
     }
 
     /**
@@ -144,6 +154,10 @@ class AiToolExecutor
      */
     public function execute(string $toolName, array $arguments, User $user, array &$collectedStructured): array
     {
+        if (config('hosted_demo.enabled') && in_array($toolName, ['search_authorized_datasets', 'analyze_authorized_dataset'], true)) {
+            return ['error' => 'Private contributor datasets and import batches are not available to hosted external AI providers.'];
+        }
+
         return match ($toolName) {
             'get_market_quotes' => $this->runGetMarketQuotes($arguments, $collectedStructured),
             'get_historical_market_data' => $this->runGetHistoricalData($arguments, $collectedStructured),
@@ -375,6 +389,13 @@ class AiToolExecutor
 
     private function runSearchNews(array $args, array &$collected): array
     {
+        if (config('hosted_demo.enabled')) {
+            $provider = MarketProvider::query()->where('provider_key', 'rss_news')->first();
+            if (!$provider || !$provider->allowsAiTransmission()) {
+                return ['articles' => [], 'message' => 'External news content is not cleared for AI transmission in this hosted configuration.'];
+            }
+        }
+
         $limit = max(1, min(8, (int) ($args['limit'] ?? 5)));
         $filters = array_filter([
             'category' => $args['category'] ?? null,
@@ -467,6 +488,9 @@ class AiToolExecutor
     private function runGetMandiPrices(array $args, array &$collected): array
     {
         $provider = MarketProvider::query()->where('provider_key', 'data_gov_in')->first();
+        if (config('hosted_demo.enabled') && (!$provider || !$provider->allowsAiTransmission())) {
+            return ['found' => false, 'message' => 'AGMARKNET content is not cleared for AI transmission in this hosted configuration.'];
+        }
         if ($provider && !$provider->is_enabled) {
             return [
                 'found' => false,

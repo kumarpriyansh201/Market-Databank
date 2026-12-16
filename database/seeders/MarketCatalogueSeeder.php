@@ -35,6 +35,8 @@ class MarketCatalogueSeeder extends Seeder
                         'terms_summary' => $spec['terms_summary'] ?? null,
                         'registration_url' => $spec['registration_url'] ?? null,
                         'attribution_url' => $spec['attribution_url'] ?? null,
+                        'license_url' => $spec['license_url'] ?? null,
+                        'license_label' => $spec['license_label'] ?? null,
                     ],
                 ]
             );
@@ -62,8 +64,8 @@ class MarketCatalogueSeeder extends Seeder
             ['symbol' => 'NVDA', 'provider_symbol' => 'NVDA', 'name' => 'NVIDIA Corporation', 'category' => 'global_equity', 'instrument_type' => 'equity', 'exchange' => 'NASDAQ', 'currency' => 'USD', 'unit' => 'share', 'primary_provider' => 'twelve_data', 'fallback_provider' => 'finnhub', 'precision' => 2, 'is_benchmark' => false, 'metadata' => ['twelve_data_status' => 'supported']],
 
             // Cryptocurrency (Live Keyless: Binance Public + CoinGecko)
-            ['symbol' => 'BTC-USD', 'provider_symbol' => 'BTCUSDT', 'name' => 'Bitcoin', 'category' => 'crypto', 'instrument_type' => 'spot', 'exchange' => 'Binance / CoinGecko', 'currency' => 'USD', 'unit' => 'BTC', 'primary_provider' => 'binance_public', 'fallback_provider' => 'coingecko', 'precision' => 2, 'is_benchmark' => true, 'metadata' => ['coingecko_id' => 'bitcoin']],
-            ['symbol' => 'ETH-USD', 'provider_symbol' => 'ETHUSDT', 'name' => 'Ethereum', 'category' => 'crypto', 'instrument_type' => 'spot', 'exchange' => 'Binance / CoinGecko', 'currency' => 'USD', 'unit' => 'ETH', 'primary_provider' => 'binance_public', 'fallback_provider' => 'coingecko', 'precision' => 2, 'is_benchmark' => true, 'metadata' => ['coingecko_id' => 'ethereum']],
+            ['symbol' => 'BTC-USD', 'provider_symbol' => 'BTC', 'name' => 'Bitcoin', 'category' => 'crypto', 'instrument_type' => 'spot', 'exchange' => 'Gold-API Spot', 'currency' => 'USD', 'unit' => 'BTC', 'primary_provider' => 'gold_api', 'fallback_provider' => null, 'precision' => 2, 'is_benchmark' => true],
+            ['symbol' => 'ETH-USD', 'provider_symbol' => 'ETH', 'name' => 'Ethereum', 'category' => 'crypto', 'instrument_type' => 'spot', 'exchange' => 'Gold-API Spot', 'currency' => 'USD', 'unit' => 'ETH', 'primary_provider' => 'gold_api', 'fallback_provider' => null, 'precision' => 2, 'is_benchmark' => true],
             ['symbol' => 'SOL-USD', 'provider_symbol' => 'SOLUSDT', 'name' => 'Solana', 'category' => 'crypto', 'instrument_type' => 'spot', 'exchange' => 'Binance / CoinGecko', 'currency' => 'USD', 'unit' => 'SOL', 'primary_provider' => 'binance_public', 'fallback_provider' => 'coingecko', 'precision' => 2, 'is_benchmark' => false, 'metadata' => ['coingecko_id' => 'solana']],
             ['symbol' => 'BNB-USD', 'provider_symbol' => 'BNBUSDT', 'name' => 'BNB', 'category' => 'crypto', 'instrument_type' => 'spot', 'exchange' => 'Binance / CoinGecko', 'currency' => 'USD', 'unit' => 'BNB', 'primary_provider' => 'binance_public', 'fallback_provider' => 'coingecko', 'precision' => 2, 'is_benchmark' => false, 'metadata' => ['coingecko_id' => 'binancecoin']],
 
@@ -76,10 +78,10 @@ class MarketCatalogueSeeder extends Seeder
 
             // Currency Exchange (Live Keyless ECB Reference Rates + History via Frankfurter)
             ['symbol' => 'USD-INR', 'provider_symbol' => 'USD:INR', 'name' => 'US Dollar / Indian Rupee', 'category' => 'currency', 'instrument_type' => 'exchange_rate', 'exchange' => 'ECB Reference', 'currency' => 'INR', 'unit' => '1 USD', 'primary_provider' => 'frankfurter', 'fallback_provider' => 'twelve_data', 'precision' => 4, 'is_benchmark' => true],
-            ['symbol' => 'EUR-INR', 'provider_symbol' => 'EUR:INR', 'name' => 'Euro / Indian Rupee', 'category' => 'currency', 'instrument_type' => 'exchange_rate', 'exchange' => 'ECB Reference', 'currency' => 'INR', 'unit' => '1 EUR', 'primary_provider' => 'frankfurter', 'fallback_provider' => 'twelve_data', 'precision' => 4, 'is_benchmark' => true],
+            ['symbol' => 'EUR-INR', 'provider_symbol' => 'EUR:INR', 'name' => 'Euro / Indian Rupee (ECB direct reference)', 'category' => 'currency', 'instrument_type' => 'exchange_rate', 'exchange' => 'ECB Reference', 'currency' => 'INR', 'unit' => '1 EUR', 'primary_provider' => 'ecb_reference', 'fallback_provider' => null, 'precision' => 4, 'is_benchmark' => true],
             ['symbol' => 'GBP-INR', 'provider_symbol' => 'GBP:INR', 'name' => 'British Pound / Indian Rupee', 'category' => 'currency', 'instrument_type' => 'exchange_rate', 'exchange' => 'ECB Reference', 'currency' => 'INR', 'unit' => '1 GBP', 'primary_provider' => 'frankfurter', 'fallback_provider' => 'twelve_data', 'precision' => 4, 'is_benchmark' => false],
             ['symbol' => 'JPY-INR', 'provider_symbol' => 'JPY:INR', 'name' => 'Japanese Yen / Indian Rupee', 'category' => 'currency', 'instrument_type' => 'exchange_rate', 'exchange' => 'ECB Reference', 'currency' => 'INR', 'unit' => '1 JPY', 'primary_provider' => 'frankfurter', 'fallback_provider' => null, 'precision' => 4, 'is_benchmark' => false],
-            ['symbol' => 'EUR-USD', 'provider_symbol' => 'EUR:USD', 'name' => 'Euro / US Dollar', 'category' => 'currency', 'instrument_type' => 'exchange_rate', 'exchange' => 'ECB Reference', 'currency' => 'USD', 'unit' => '1 EUR', 'primary_provider' => 'frankfurter', 'fallback_provider' => 'twelve_data', 'precision' => 4, 'is_benchmark' => false],
+            ['symbol' => 'EUR-USD', 'provider_symbol' => 'EUR:USD', 'name' => 'Euro / US Dollar (ECB direct reference)', 'category' => 'currency', 'instrument_type' => 'exchange_rate', 'exchange' => 'ECB Reference', 'currency' => 'USD', 'unit' => '1 EUR', 'primary_provider' => 'ecb_reference', 'fallback_provider' => null, 'precision' => 4, 'is_benchmark' => false],
 
             // Agriculture & Indian Mandi (Authorized Data.gov.in AGMARKNET / Alpha Vantage Global Commodities)
             ['symbol' => 'WHEAT-MANDI', 'provider_symbol' => 'Wheat', 'name' => 'Wheat (Indian Mandi Modal)', 'category' => 'agriculture', 'instrument_type' => 'mandi', 'exchange' => 'AGMARKNET India', 'currency' => 'INR', 'unit' => 'quintal', 'primary_provider' => 'data_gov_in', 'fallback_provider' => null, 'precision' => 2, 'is_benchmark' => true, 'metadata' => ['commodity_terms' => ['Wheat']]],

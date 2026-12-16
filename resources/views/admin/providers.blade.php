@@ -15,7 +15,25 @@
 <div class="card-modern surface-card mb-4">
     <div class="card-header-custom">
         <h6><i class="fas fa-server me-2 text-primary"></i>Configured Integrations ({{ $providers->count() }})</h6>
-        <span class="small text-muted">Scheduler: <code>markets:sync</code> every 5m · <code>markets:sync-news</code> every 15m</span>
+        <span class="small text-muted">The GitHub scheduler must be configured and running separately; an Artisan schedule definition alone does not execute jobs.</span>
+    </div>
+    <div class="card-body-custom border-bottom">
+        <h6 class="mb-2">Hosted feature gates <small class="text-muted">(environment-managed; this console cannot override security or license gates)</small></h6>
+        <div class="d-flex flex-wrap gap-2">
+            @foreach($hostedFeatureGates as $gate => $enabled)
+                <span class="badge-modern {{ $enabled ? 'badge-approved' : 'badge-pending' }}">{{ $gate }}: {{ $enabled ? 'Ready' : 'Off / incomplete configuration' }}</span>
+            @endforeach
+        </div>
+        @if($providerGates->isNotEmpty())
+            <div class="small text-muted mt-3 mb-1">Individual provider opt-ins</div>
+            <div class="d-flex flex-wrap gap-2">
+                @foreach($providerGates as $gate)
+                    <span class="badge-modern {{ $gate['enabled'] ? 'badge-approved' : 'badge-pending' }}">
+                        {{ $gate['provider']?->name ?? $gate['key'] }}: {{ $gate['enabled'] ? 'Opted in' : 'Off' }}
+                    </span>
+                @endforeach
+            </div>
+        @endif
     </div>
     <div class="table-responsive">
         <table class="table table-modern mb-0 align-middle">
@@ -48,6 +66,11 @@
                                 {{ $provider->allowsExport() ? 'Export Permitted' : ($provider->allowsPublicDisplay() ? 'Display Only' : 'Auth Evaluation Only') }}
                             </span>
                             <div class="small text-muted mt-1">{{ $provider->licensingStatusLabel() }}</div>
+                            @if(config('hosted_demo.enabled'))
+                                <div class="small mt-1 {{ $provider->hosted_gate_enabled && $provider->production_sync_permitted ? 'text-success' : 'text-warning' }}">
+                                    Hosted gate: {{ $provider->hosted_gate_enabled ? 'open' : 'closed' }} · Production sync: {{ $provider->production_sync_permitted ? 'permitted' : 'blocked' }}
+                                </div>
+                            @endif
                         </td>
                         <td>
                             @if(!$provider->requires_key)
@@ -94,7 +117,7 @@
                                 <form method="POST" action="{{ route('admin.providers.sync', $provider) }}">
                                     @csrf
                                     <button type="submit" class="btn btn-sm btn-primary-modern"
-                                            {{ (!$provider->is_enabled || !$configured) ? 'disabled' : '' }}>
+                                            {{ (!$provider->is_enabled || !$configured || !$provider->hosted_gate_enabled || !$provider->production_sync_permitted) ? 'disabled' : '' }}>
                                         <i class="fas fa-sync-alt me-1"></i> Sync Now
                                     </button>
                                 </form>

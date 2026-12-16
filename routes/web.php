@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\Admin\AiConfigController;
 use App\Http\Controllers\Admin\MarketProviderController;
 use App\Http\Controllers\AiAssistantController;
+use App\Http\Controllers\AiPrivacyConsentController;
 use App\Http\Controllers\AnalyticsController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CommentController;
@@ -247,6 +248,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('/alerts/{alert}', [PriceAlertController::class, 'destroy'])->whereNumber('alert')->name('alerts.destroy');
 
     // Market AI Assistant
+    Route::post('/ai-assistant/privacy-consent', [AiPrivacyConsentController::class, 'store'])->name('ai.consent.store');
+    Route::delete('/ai-assistant/privacy-consent', [AiPrivacyConsentController::class, 'destroy'])->name('ai.consent.destroy');
     Route::get('/ai-assistant', [AiAssistantController::class, 'index'])->name('ai.index');
     Route::post('/ai-assistant/conversations', [AiAssistantController::class, 'storeConversation'])->name('ai.conversations.store');
     Route::get('/ai-assistant/conversations/{conversation}', [AiAssistantController::class, 'showConversation'])->whereNumber('conversation')->name('ai.conversations.show');

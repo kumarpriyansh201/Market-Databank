@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AiConversation;
+use App\Models\AiMessage;
 use App\Models\AiProviderStatus;
 use App\Models\ExternalMarketQuote;
 use App\Models\MarketAsset;
@@ -36,7 +37,8 @@ class Phase4AiAssistantTest extends TestCase
         $this->actingAs($viewer)
             ->get(route('ai.index'))
             ->assertOk()
-            ->assertSee('AI Language Model Unavailable');
+            ->assertSee('AI Language Model Unavailable')
+            ->assertSee('AI availability is controlled by deployment configuration');
 
         $this->actingAs($viewer)
             ->postJson(route('ai.messages.store', $conv), ['message' => 'What is Bitcoin price?'])
@@ -47,6 +49,29 @@ class Phase4AiAssistantTest extends TestCase
             'ai_conversation_id' => $conv->id,
             'role' => 'assistant',
         ]);
+    }
+
+    public function test_hosted_ai_requires_age_and_external_processing_consent_and_rejects_sensitive_prompts(): void
+    {
+        Config::set('hosted_demo.enabled', true);
+        Config::set('ai.enabled', true);
+        $viewer = User::factory()->create(['role' => 'viewer', 'is_active' => true, 'email_verified_at' => now()]);
+        $conversation = AiConversation::create(['user_id' => $viewer->id, 'title' => 'Hosted Research', 'provider_key' => 'gemini']);
+
+        $this->actingAs($viewer)
+            ->postJson(route('ai.messages.store', $conversation), ['message' => 'Summarize public market indicators.'])
+            ->assertForbidden();
+
+        $this->actingAs($viewer)
+            ->post(route('ai.consent.store'), ['accept_external_processing' => '1', 'confirm_age_18' => '1'])
+            ->assertRedirect();
+
+        $this->actingAs($viewer)
+            ->postJson(route('ai.messages.store', $conversation), ['message' => 'My email is person@example.test'])
+            ->assertStatus(422)
+            ->assertJsonPath('ok', false);
+
+        $this->assertSame(0, AiMessage::query()->where('user_id', $viewer->id)->count());
     }
 
     public function test_gemini_tool_calling_grounds_quotes_news_and_prevents_missing_substitution(): void

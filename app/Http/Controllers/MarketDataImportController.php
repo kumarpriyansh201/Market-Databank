@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ImportBatch;
 use App\Models\MarketData;
 use App\Services\MarketDataSpreadsheetService;
+use App\Services\SupabasePrivateStorage;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -107,18 +108,21 @@ class MarketDataImportController extends Controller
 
         $user = $request->user();
         $filename = $user->id . '_' . now()->timestamp . '_' . Str::uuid() . '.' . $extension;
-        $storedPath = $file->storeAs('imports', $filename, 'local');
+        $storedPath = config('hosted_demo.enabled')
+            ? app(SupabasePrivateStorage::class)->store('imports/' . $filename, $file)
+            : $file->storeAs('imports', $filename, 'local');
 
         if (!$storedPath) {
             return back()->withErrors(['file' => 'Failed to store uploaded file securely.'])->withInput();
         }
 
-        $fullPath = Storage::disk('local')->path($storedPath);
+        $fullPath = $this->localImportPath($storedPath);
 
         try {
             $parsed = $this->spreadsheet->parseFile($fullPath, $extension);
         } catch (Throwable $e) {
-            Storage::disk('local')->delete($storedPath);
+            $this->deleteImportPath($storedPath);
+            $this->cleanupImportTemp($storedPath, $fullPath);
 
             return back()->withErrors(['file' => $e->getMessage()])->withInput();
         }
@@ -138,6 +142,7 @@ class MarketDataImportController extends Controller
                 'default_tags' => $request->input('default_tags', ''),
             ],
         ]);
+        $this->cleanupImportTemp($storedPath, $fullPath);
 
         return view('market-data.import-preview', [
             'batch' => $batch,
@@ -164,12 +169,17 @@ class MarketDataImportController extends Controller
         $targetStatus = $validatedMeta['target_status'] ?? 'pending';
         $defaultTags = (string) ($validatedMeta['default_tags'] ?? '');
 
-        $fullPath = Storage::disk('local')->path($batch->file_path);
-        if (!Storage::disk('local')->exists($batch->file_path)) {
+        try {
+            $fullPath = $this->localImportPath($batch->file_path);
+        } catch (Throwable) {
             return redirect()->route('market-data.import')->withErrors(['file' => 'Import file expired or missing. Please upload again.']);
         }
 
-        $parsed = $this->spreadsheet->parseFile($fullPath, $batch->file_type);
+        try {
+            $parsed = $this->spreadsheet->parseFile($fullPath, $batch->file_type);
+        } finally {
+            $this->cleanupImportTemp($batch->file_path, $fullPath);
+        }
         $evaluation = $this->spreadsheet->evaluateRows($parsed['headers'], $parsed['rows'], $columnMap);
 
         return view('market-data.import-preview', [
@@ -191,10 +201,6 @@ class MarketDataImportController extends Controller
             return redirect()->route('market-data.mine')->with('info', 'This import batch has already been committed.');
         }
 
-        if (!Storage::disk('local')->exists($batch->file_path)) {
-            return redirect()->route('market-data.import')->withErrors(['file' => 'Import file missing. Please upload again.']);
-        }
-
         $allowedStatuses = $request->user()->isAdmin() ? 'nullable|in:draft,pending,approved' : 'nullable|in:draft,pending';
         $validatedMeta = $request->validate([
             'target_status' => $allowedStatuses,
@@ -206,8 +212,16 @@ class MarketDataImportController extends Controller
         $defaultTagsRaw = (string) ($validatedMeta['default_tags'] ?? '');
         $defaultTags = array_filter(array_map('trim', explode(',', $defaultTagsRaw)));
 
-        $fullPath = Storage::disk('local')->path($batch->file_path);
-        $parsed = $this->spreadsheet->parseFile($fullPath, $batch->file_type);
+        try {
+            $fullPath = $this->localImportPath($batch->file_path);
+        } catch (Throwable) {
+            return redirect()->route('market-data.import')->withErrors(['file' => 'Import file missing. Please upload again.']);
+        }
+        try {
+            $parsed = $this->spreadsheet->parseFile($fullPath, $batch->file_type);
+        } finally {
+            $this->cleanupImportTemp($batch->file_path, $fullPath);
+        }
         $evaluation = $this->spreadsheet->evaluateRows($parsed['headers'], $parsed['rows'], $columnMap);
 
         if (!empty($evaluation['missing_mappings'])) {
@@ -247,5 +261,35 @@ class MarketDataImportController extends Controller
         if ($batch->user_id !== $request->user()->id && !$request->user()->isAdmin()) {
             abort(403);
         }
+    }
+
+    private function localImportPath(string $storedPath): string
+    {
+        if (str_starts_with($storedPath, 'supabase://')) {
+            return app(SupabasePrivateStorage::class)->localTempCopy(substr($storedPath, strlen('supabase://')));
+        }
+
+        if (!Storage::disk('local')->exists($storedPath)) {
+            throw new \RuntimeException('Import file is missing.');
+        }
+
+        return Storage::disk('local')->path($storedPath);
+    }
+
+    private function cleanupImportTemp(string $storedPath, string $fullPath): void
+    {
+        if (str_starts_with($storedPath, 'supabase://') && is_file($fullPath)) {
+            @unlink($fullPath);
+        }
+    }
+
+    private function deleteImportPath(string $storedPath): void
+    {
+        if (str_starts_with($storedPath, 'supabase://')) {
+            app(SupabasePrivateStorage::class)->delete(substr($storedPath, strlen('supabase://')));
+            return;
+        }
+
+        Storage::disk('local')->delete($storedPath);
     }
 }

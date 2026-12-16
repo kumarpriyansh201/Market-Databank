@@ -1,0 +1,158 @@
+name: Apply reviewed Supabase market-data migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_project_ref:
+        description: Type the exact Supabase project reference configured in the protected environment.
+        required: true
+        type: string
+      confirm_database:
+        description: Type the protected database name (normally postgres).
+        required: true
+        type: string
+      confirm_verified_backup:
+        description: Confirm a recent Supabase backup exists and its restore path is known.
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-runtime-role-provisioning
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: supabase-provisioning
+    steps:
+      - name: Check out reviewed application source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Verify protected target and backup confirmation
+        env:
+          CONFIRM_PROJECT_REF: ${{ inputs.confirm_project_ref }}
+          CONFIRM_DATABASE: ${{ inputs.confirm_database }}
+          CONFIRM_VERIFIED_BACKUP: ${{ inputs.confirm_verified_backup }}
+          EXPECTED_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          EXPECTED_DATABASE: ${{ vars.SUPABASE_DATABASE_NAME }}
+          POOLER_HOST: ${{ secrets.SUPABASE_POOLER_HOST }}
+          PROVISIONER_USERNAME: ${{ secrets.SUPABASE_PROVISIONER_USERNAME }}
+        run: |
+          set -euo pipefail
+          test "$CONFIRM_VERIFIED_BACKUP" = 'true' || { echo 'A verified database backup and restore path must be confirmed first.' >&2; exit 1; }
+          test -n "$EXPECTED_PROJECT_REF" || { echo 'Protected project reference is missing.' >&2; exit 1; }
+          test "$CONFIRM_PROJECT_REF" = "$EXPECTED_PROJECT_REF" || { echo 'Confirmed project reference does not match protected settings.' >&2; exit 1; }
+          test "$EXPECTED_DATABASE" = 'postgres' || { echo 'Protected database is not the expected Supabase database.' >&2; exit 1; }
+          test "$CONFIRM_DATABASE" = "$EXPECTED_DATABASE" || { echo 'Confirmed database does not match protected settings.' >&2; exit 1; }
+          case "$POOLER_HOST" in *.pooler.supabase.com) ;; *) echo 'Configured host is not a Supabase pooler hostname.' >&2; exit 1 ;; esac
+          case "$PROVISIONER_USERNAME" in "postgres.$EXPECTED_PROJECT_REF") ;; *) echo 'Provisioner identity does not match the protected project.' >&2; exit 1 ;; esac
+
+      - name: Install PostgreSQL client
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends postgresql-client
+
+      - name: Install protected Supabase CA for strict TLS verification
+        env:
+          CA_CERT_BASE64: ${{ secrets.SUPABASE_DB_CA_CERT_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$CA_CERT_BASE64" || { echo 'Protected database CA secret is missing.' >&2; exit 1; }
+          printf '%s' "$CA_CERT_BASE64" | base64 --decode > "$RUNNER_TEMP/supabase-root-ca.crt"
+          chmod 0600 "$RUNNER_TEMP/supabase-root-ca.crt"
+          openssl x509 -in "$RUNNER_TEMP/supabase-root-ca.crt" -noout >/dev/null || { echo 'Protected database CA is invalid.' >&2; exit 1; }
+
+      - name: Verify TLS identity and exact pre-migration ledger
+        env:
+          PGHOST: ${{ secrets.SUPABASE_POOLER_HOST }}
+          PGPORT: '5432'
+          PGDATABASE: ${{ vars.SUPABASE_DATABASE_NAME }}
+          PGUSER: ${{ secrets.SUPABASE_PROVISIONER_USERNAME }}
+          PGPASSWORD: ${{ secrets.SUPABASE_PROVISIONER_PASSWORD }}
+          PGSSLMODE: verify-full
+          PGSSLROOTCERT: ${{ runner.temp }}/supabase-root-ca.crt
+          PGCONNECT_TIMEOUT: '10'
+          EXPECTED_DATABASE: ${{ vars.SUPABASE_DATABASE_NAME }}
+        run: |
+          set -euo pipefail
+          identity="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT current_user || '|' || current_database() || '|' || (SELECT ssl::text FROM pg_stat_ssl WHERE pid = pg_backend_pid())")"
+          test "$identity" = "postgres|$EXPECTED_DATABASE|on" || { echo 'TLS, privileged identity, or database target verification failed.' >&2; exit 1; }
+          migration_rows="$(psql -X -A -t -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM public.migrations')"
+          test "$migration_rows" = '37' || { echo 'Expected the previously verified 37-migration production baseline; refusing unexpected schema state.' >&2; exit 1; }
+          target_applied="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM public.migrations WHERE migration = '2026_12_16_090000_add_ecb_reference_market_provider'")"
+          test "$target_applied" = '0' || { echo 'The reviewed market-data migration is already recorded; refusing to repeat it.' >&2; exit 1; }
+          migration_files="$(find database/migrations -maxdepth 1 -type f -name '*.php' | wc -l | tr -d ' ')"
+          test "$migration_files" = '38' || { echo 'Expected exactly 38 reviewed migration files.' >&2; exit 1; }
+          echo 'Verified TLS, Supabase target, existing migration baseline, and one pending reviewed migration.'
+
+      - name: Install PHP runtime and locked production dependencies
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: bcmath, ctype, curl, dom, exif, fileinfo, gd, intl, mbstring, openssl, pdo_pgsql, tokenizer, xml, zip
+          coverage: none
+
+      - name: Install Composer dependencies from lockfile
+        run: composer install --no-dev --no-interaction --prefer-dist --no-progress --optimize-autoloader
+
+      - name: Preview and apply forward-only migrations (no seeders)
+        env:
+          APP_ENV: production
+          APP_DEBUG: 'false'
+          DB_CONNECTION: pgsql
+          DB_HOST: ${{ secrets.SUPABASE_POOLER_HOST }}
+          DB_PORT: '5432'
+          DB_DATABASE: ${{ vars.SUPABASE_DATABASE_NAME }}
+          DB_USERNAME: ${{ secrets.SUPABASE_PROVISIONER_USERNAME }}
+          DB_PASSWORD: ${{ secrets.SUPABASE_PROVISIONER_PASSWORD }}
+          DB_SSLMODE: verify-full
+          DB_SSLROOTCERT: ${{ runner.temp }}/supabase-root-ca.crt
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+          QUEUE_CONNECTION: sync
+          LOG_CHANNEL: stderr
+          PGSSLMODE: verify-full
+          PGSSLROOTCERT: ${{ runner.temp }}/supabase-root-ca.crt
+          PGCONNECT_TIMEOUT: '10'
+        run: |
+          set -euo pipefail
+          php artisan migrate:status --no-ansi > "$RUNNER_TEMP/market-databank-migration-status-before.txt"
+          pending_count="$(grep -c 'Pending' "$RUNNER_TEMP/market-databank-migration-status-before.txt" || true)"
+          test "$pending_count" = '1' || { echo 'Expected exactly one pending migration before deployment; refusing an unexpected migration set.' >&2; exit 1; }
+          grep 'Pending' "$RUNNER_TEMP/market-databank-migration-status-before.txt" | grep -Fq '2026_12_16_090000_add_ecb_reference_market_provider' || { echo 'The only pending migration is not the reviewed market-data change.' >&2; exit 1; }
+          php artisan migrate --pretend --force --no-interaction
+          php artisan migrate --force --no-interaction
+          php artisan migrate:status --no-ansi > "$RUNNER_TEMP/market-databank-migration-status.txt"
+          ran_count="$(grep -c 'Ran' "$RUNNER_TEMP/market-databank-migration-status.txt" || true)"
+          test "$ran_count" = '38' || { echo 'Expected 38 completed migrations after the reviewed forward migration.' >&2; exit 1; }
+          if grep -q 'Pending' "$RUNNER_TEMP/market-databank-migration-status.txt"; then
+            echo 'Unexpected pending migrations remain after application.' >&2
+            exit 1
+          fi
+          echo 'Migration ledger is complete; no seeders or reset commands were run.'
+
+      - name: Verify runtime identity and least-privilege access after migration
+        env:
+          PGHOST: ${{ secrets.SUPABASE_POOLER_HOST }}
+          PGPORT: '5432'
+          PGDATABASE: ${{ vars.SUPABASE_DATABASE_NAME }}
+          PGUSER: market_databank_app.${{ vars.SUPABASE_PROJECT_REF }}
+          PGPASSWORD: ${{ secrets.MARKET_DATABANK_RUNTIME_DB_PASSWORD }}
+          PGSSLMODE: verify-full
+          PGSSLROOTCERT: ${{ runner.temp }}/supabase-root-ca.crt
+        run: |
+          set -euo pipefail
+          identity="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT current_user || '|' || current_database() || '|' || (SELECT ssl::text FROM pg_stat_ssl WHERE pid = pg_backend_pid())")"
+          test "$identity" = "market_databank_app|$PGDATABASE|on" || { echo 'Runtime TLS login or target database verification failed.' >&2; exit 1; }
+          create_privileges="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT (has_database_privilege('market_databank_app', current_database(), 'CREATE') OR has_schema_privilege('market_databank_app', 'public', 'CREATE'))::text")"
+          test "$create_privileges" = 'false' || { echo 'Runtime role has unexpected schema-creation privilege.' >&2; exit 1; }
+          mappings="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM public.market_assets WHERE (symbol IN ('EUR-USD','EUR-INR') AND primary_provider = 'ecb_reference') OR (symbol IN ('BTC-USD','ETH-USD') AND primary_provider = 'gold_api')")"
+          test "$mappings" = '4' || { echo 'Approved ECB/Gold-API market mappings did not verify.' >&2; exit 1; }
+          echo 'Runtime role authenticated over verified TLS with no CREATE privilege; approved source mappings verified.'

@@ -136,11 +136,12 @@ class MarketAsset extends Model
 
     public function allowsPublicDisplay(?ExternalMarketQuote $quote = null): bool
     {
-        if (config('hosted_demo.enabled') && !config('hosted_demo.market_feeds_enabled', false)) {
+        $providerKey = $quote?->provider_key ?? $this->primary_provider;
+        if (config('hosted_demo.enabled') && (!config('hosted_demo.market_feeds_enabled', false)
+            || !(bool) config("hosted_demo.providers.{$providerKey}", false))) {
             return false;
         }
 
-        $providerKey = $quote?->provider_key ?? $this->primary_provider;
         $spec = config("markets.providers.{$providerKey}", []);
         if (!(bool) ($spec['public_display_permitted'] ?? false)) {
             return false;
@@ -159,11 +160,12 @@ class MarketAsset extends Model
 
     public function allowsAiTransmission(?ExternalMarketQuote $quote = null): bool
     {
-        if (config('hosted_demo.enabled') && !config('hosted_demo.market_feeds_enabled', false)) {
+        $providerKey = $quote?->provider_key ?? $this->primary_provider;
+        if (config('hosted_demo.enabled') && (!config('hosted_demo.market_feeds_enabled', false)
+            || !(bool) config("hosted_demo.providers.{$providerKey}", false))) {
             return false;
         }
 
-        $providerKey = $quote?->provider_key ?? $this->primary_provider;
         $spec = config("markets.providers.{$providerKey}", []);
         if (!(bool) ($spec['ai_transmission_permitted'] ?? false)) {
             return false;
@@ -196,5 +198,23 @@ class MarketAsset extends Model
         }
 
         return (bool) config('markets.authenticated_evaluation_enabled', false);
+    }
+
+    /** Explain why a quote is unavailable without implying that sign-in bypasses licensing. */
+    public function quoteAccessMessage(?User $user, ?ExternalMarketQuote $quote = null): string
+    {
+        if (config('hosted_demo.enabled') && !config('hosted_demo.market_feeds_enabled', false)) {
+            return 'Market feeds are disabled for this hosted demo; quotes and charts are unavailable.';
+        }
+
+        if (app()->environment('production') && !config('markets.commercial_licenses_verified', false)) {
+            return 'Provider rights are not cleared for production display; signing in does not change this restriction.';
+        }
+
+        if ($user === null && config('markets.authenticated_evaluation_enabled', false)) {
+            return 'Sign in for permitted local evaluation. This does not grant production redistribution rights.';
+        }
+
+        return 'This quote is unavailable under the current provider permissions.';
     }
 }

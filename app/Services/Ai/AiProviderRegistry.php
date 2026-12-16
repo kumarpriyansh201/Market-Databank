@@ -58,9 +58,13 @@ class AiProviderRegistry
         $this->ensureSeeded();
 
         if (!config('ai.enabled', true)) {
+            $reason = config('hosted_demo.enabled') && !config('hosted_demo.ai_enabled', false)
+                ? 'The AI Assistant is disabled for this hosted demo.'
+                : 'AI Assistant is disabled by server configuration (AI_ENABLED=false).';
+
             return [
                 'available' => false,
-                'reason' => 'AI Assistant is disabled by server configuration (AI_ENABLED=false).',
+                'reason' => $reason,
                 'provider' => $this->resolveActive(),
             ];
         }
@@ -82,7 +86,7 @@ class AiProviderRegistry
 
             return [
                 'available' => false,
-                'reason' => "{$provider->displayName()} is not configured. Add {$envVar} in .env to enable live AI generation.",
+                'reason' => "{$provider->displayName()} is not configured. Set {$envVar} in the server environment settings to enable live AI generation.",
                 'provider' => $provider,
             ];
         }

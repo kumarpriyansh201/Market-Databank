@@ -122,7 +122,9 @@ class SecurityAndLicensingEnforcementTest extends TestCase
 
     public function test_production_mode_does_not_treat_user_login_as_licensing_permission(): void
     {
+        $this->app->detectEnvironment(fn () => 'production');
         Config::set('markets.authenticated_evaluation_enabled', false);
+        Config::set('markets.commercial_licenses_verified', false);
 
         $aapl = MarketAsset::where('symbol', 'AAPL')->firstOrFail();
         ExternalMarketQuote::create([
@@ -143,17 +145,52 @@ class SecurityAndLicensingEnforcementTest extends TestCase
         $this->actingAs($viewer)
             ->get(route('markets.show', 'AAPL'))
             ->assertOk()
-            ->assertSee('License Restricted in Production')
+            ->assertSee('Production Restricted')
+            ->assertSee('signing in does not change this restriction')
             ->assertDontSee('$339.49');
 
         $this->actingAs($viewer)
             ->getJson(route('markets.history', 'AAPL'))
-            ->assertForbidden();
+            ->assertForbidden()
+            ->assertJsonPath('message', 'Provider rights are not cleared for production display; signing in does not change this restriction.');
 
         // Benchmark ETF proxies remain distinctly labeled from raw indices
         $spx = MarketAsset::where('symbol', 'SPX')->firstOrFail();
         $this->assertEquals('etf_proxy', $spx->instrument_type);
         $this->assertStringContainsString('ETF Proxy', $spx->name);
+    }
+
+    public function test_hosted_demo_explains_disabled_market_feeds_to_guests_and_signed_in_users(): void
+    {
+        $this->app->detectEnvironment(fn () => 'production');
+        Config::set('hosted_demo.enabled', true);
+        Config::set('hosted_demo.market_feeds_enabled', false);
+        Config::set('markets.commercial_licenses_verified', false);
+
+        $viewer = User::factory()->create(['role' => 'viewer', 'is_active' => true, 'email_verified_at' => now()]);
+        $expected = 'Market feeds are disabled for this hosted demo; quotes and charts are unavailable.';
+
+        $this->get(route('markets.show', 'AAPL'))
+            ->assertOk()
+            ->assertSee('Quote Unavailable')
+            ->assertSee($expected);
+
+        $this->actingAs($viewer)
+            ->get(route('markets.show', 'AAPL'))
+            ->assertOk()
+            ->assertSee('Production Restricted')
+            ->assertSee($expected)
+            ->assertDontSee('Sign in only for local development');
+
+        $this->actingAs($viewer)
+            ->getJson(route('markets.history', 'AAPL'))
+            ->assertForbidden()
+            ->assertJsonPath('message', $expected);
+
+        $this->actingAs($viewer)
+            ->getJson(route('markets.ticker-data'))
+            ->assertOk()
+            ->assertJsonPath('items.0.availability_message', $expected);
     }
 
     public function test_production_scheduler_does_not_fetch_restricted_market_providers(): void
@@ -181,7 +218,7 @@ class SecurityAndLicensingEnforcementTest extends TestCase
         Config::set('markets.commercial_licenses_verified', false);
         Config::set('markets.production_allow_non_commercial_coingecko', false);
 
-        foreach (['frankfurter', 'gold_api', 'rss_news', 'data_gov_in'] as $providerKey) {
+        foreach (['frankfurter', 'rss_news'] as $providerKey) {
             $provider = MarketProvider::where('provider_key', $providerKey)->firstOrFail();
 
             $this->assertFalse($provider->allowsPublicDisplay(), $providerKey.' display needs documented rights.');
@@ -189,6 +226,18 @@ class SecurityAndLicensingEnforcementTest extends TestCase
             $this->assertFalse($provider->allowsAiTransmission(), $providerKey.' AI transmission needs documented rights.');
             $this->assertFalse($provider->allowsProductionSync(), $providerKey.' sync needs documented rights.');
         }
+
+        $gold = MarketProvider::where('provider_key', 'gold_api')->firstOrFail();
+        $this->assertTrue($gold->allowsPublicDisplay(), 'Gold API documents free web-app spot display rights.');
+        $this->assertTrue($gold->allowsProductionSync(), 'Gold API spot synchronization is permitted under the documented free endpoint terms.');
+        $this->assertFalse($gold->allowsExport(), 'Gold API data is not cleared for export.');
+        $this->assertFalse($gold->allowsAiTransmission(), 'Gold API data is not cleared for AI transmission.');
+
+        $agmarknet = MarketProvider::where('provider_key', 'data_gov_in')->firstOrFail();
+        $this->assertTrue($agmarknet->allowsPublicDisplay(), 'The exact AGMARKNET resource identifies Government Open Data License - India.');
+        $this->assertTrue($agmarknet->allowsExport(), 'The Government Open Data License permits publication/derivative reuse with attribution.');
+        $this->assertTrue($agmarknet->allowsAiTransmission(), 'Public licensed observations may be transmitted; private uploads remain excluded.');
+        $this->assertTrue($agmarknet->allowsProductionSync(), 'The exact resource license permits commercial and non-commercial reuse.');
     }
 
     public function test_development_demo_seeder_is_blocked_in_production(): void

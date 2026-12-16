@@ -203,7 +203,7 @@
                             <td>
                                 @if(!$canView)
                                     <span class="text-muted fw-semibold">—</span>
-                                    <div style="font-size:0.72rem;" class="text-muted">Sign in required (license)</div>
+                                    <div style="font-size:0.72rem;" class="text-muted">{{ $asset->quoteAccessMessage(auth()->user(), $q) }}</div>
                                 @elseif($q && $q->price !== null)
                                     <span class="fw-bold">{{ $asset->formatPrice($q->price) }}</span>
                                     @if($asset->unit)
@@ -240,7 +240,7 @@
                             </td>
                             <td>
                                 @if(!$canView)
-                                    <span class="badge-modern badge-pending">Auth Only</span>
+                                    <span class="badge-modern badge-pending">{{ auth()->check() ? 'Restricted' : 'Unavailable' }}</span>
                                 @elseif($tdStatus === 'plan_restricted' && (!$q || $q->price === null))
                                     <span class="badge-modern badge-pending">Plan Restricted</span>
                                 @else

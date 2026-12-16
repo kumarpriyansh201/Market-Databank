@@ -1,0 +1,135 @@
+name: Hosted market synchronization
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      confirm_project_ref:
+        description: Type the Supabase project reference to authorize a manual synchronization.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-market-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Runtime-only environment: do not expose migration/provisioning secrets to scheduled jobs.
+    environment: hosted-market-sync
+    steps:
+      - name: Check out reviewed application code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Verify protected Supabase target and explicit manual confirmation
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_PROJECT_REF: ${{ inputs.confirm_project_ref }}
+          EXPECTED_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          EXPECTED_DATABASE: ${{ vars.SUPABASE_DATABASE_NAME }}
+          POOLER_HOST: ${{ secrets.SUPABASE_POOLER_HOST }}
+        run: |
+          set -euo pipefail
+          test -n "$EXPECTED_PROJECT_REF" || { echo 'Protected project reference is missing.' >&2; exit 1; }
+          test "$EXPECTED_DATABASE" = 'postgres' || { echo 'Unexpected protected database name.' >&2; exit 1; }
+          case "$POOLER_HOST" in *.pooler.supabase.com) ;; *) echo 'Configured database host is not a Supabase pooler.' >&2; exit 1 ;; esac
+          if [ "$EVENT_NAME" = 'workflow_dispatch' ]; then
+            test "$INPUT_PROJECT_REF" = "$EXPECTED_PROJECT_REF" || { echo 'Manual target confirmation did not match protected project settings.' >&2; exit 1; }
+          fi
+
+      - name: Install PHP runtime and locked production dependencies
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: bcmath, ctype, curl, dom, exif, fileinfo, gd, intl, mbstring, openssl, pdo_pgsql, tokenizer, xml, zip
+          coverage: none
+
+      - name: Install dependencies from lockfile
+        run: composer install --no-dev --no-interaction --prefer-dist --no-progress --optimize-autoloader
+
+      - name: Install strict Supabase CA
+        env:
+          CA_CERT_BASE64: ${{ secrets.SUPABASE_DB_CA_CERT_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$CA_CERT_BASE64" || { echo 'Protected database CA secret is missing.' >&2; exit 1; }
+          printf '%s' "$CA_CERT_BASE64" | base64 --decode > "$RUNNER_TEMP/supabase-root-ca.crt"
+          chmod 0600 "$RUNNER_TEMP/supabase-root-ca.crt"
+          openssl x509 -in "$RUNNER_TEMP/supabase-root-ca.crt" -noout >/dev/null || { echo 'Protected database CA is invalid.' >&2; exit 1; }
+
+      - name: Verify TLS, exact target and least-privilege runtime identity
+        env:
+          PGHOST: ${{ secrets.SUPABASE_POOLER_HOST }}
+          PGPORT: '5432'
+          PGDATABASE: ${{ vars.SUPABASE_DATABASE_NAME }}
+          PGUSER: market_databank_app.${{ vars.SUPABASE_PROJECT_REF }}
+          PGPASSWORD: ${{ secrets.MARKET_DATABANK_RUNTIME_DB_PASSWORD }}
+          PGSSLMODE: verify-full
+          PGSSLROOTCERT: ${{ runner.temp }}/supabase-root-ca.crt
+          EXPECTED_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          EXPECTED_DATABASE: ${{ vars.SUPABASE_DATABASE_NAME }}
+        run: |
+          set -euo pipefail
+          test -n "$PGPASSWORD" || { echo 'Runtime database password is missing.' >&2; exit 1; }
+          identity="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT current_user || '|' || current_database() || '|' || (SELECT ssl::text FROM pg_stat_ssl WHERE pid = pg_backend_pid())")"
+          test "$identity" = "market_databank_app|$EXPECTED_DATABASE|on" || { echo 'TLS runtime login or database identity did not match the protected target.' >&2; exit 1; }
+          unset PGPASSWORD
+
+      - name: Run only explicitly enabled synchronization
+        env:
+          APP_ENV: production
+          APP_DEBUG: 'false'
+          APP_KEY: ${{ secrets.MARKET_DATABANK_APP_KEY }}
+          APP_URL: https://market-databank-2.onrender.com
+          HOSTED_DEMO_MODE: 'true'
+          HOSTED_DEMO_MARKET_FEEDS_ENABLED: ${{ vars.HOSTED_DEMO_MARKET_FEEDS_ENABLED || 'false' }}
+          HOSTED_DEMO_PROVIDER_GOLD_API_ENABLED: ${{ vars.HOSTED_DEMO_PROVIDER_GOLD_API_ENABLED || 'false' }}
+          HOSTED_DEMO_PROVIDER_ECB_ENABLED: ${{ vars.HOSTED_DEMO_PROVIDER_ECB_ENABLED || 'false' }}
+          HOSTED_DEMO_PROVIDER_FRANKFURTER_ENABLED: ${{ vars.HOSTED_DEMO_PROVIDER_FRANKFURTER_ENABLED || 'false' }}
+          HOSTED_DEMO_PROVIDER_AGMARKNET_ENABLED: ${{ vars.HOSTED_DEMO_PROVIDER_AGMARKNET_ENABLED || 'false' }}
+          HOSTED_DEMO_PROVIDER_COINGECKO_ENABLED: ${{ vars.HOSTED_DEMO_PROVIDER_COINGECKO_ENABLED || 'false' }}
+          HOSTED_DEMO_PROVIDER_BINANCE_ENABLED: ${{ vars.HOSTED_DEMO_PROVIDER_BINANCE_ENABLED || 'false' }}
+          HOSTED_DEMO_PROVIDER_FINNHUB_ENABLED: ${{ vars.HOSTED_DEMO_PROVIDER_FINNHUB_ENABLED || 'false' }}
+          HOSTED_DEMO_PROVIDER_TWELVE_DATA_ENABLED: ${{ vars.HOSTED_DEMO_PROVIDER_TWELVE_DATA_ENABLED || 'false' }}
+          HOSTED_DEMO_PROVIDER_ALPHA_VANTAGE_ENABLED: ${{ vars.HOSTED_DEMO_PROVIDER_ALPHA_VANTAGE_ENABLED || 'false' }}
+          HOSTED_DEMO_PROVIDER_RSS_NEWS_ENABLED: ${{ vars.HOSTED_DEMO_PROVIDER_RSS_NEWS_ENABLED || 'false' }}
+          HOSTED_DEMO_AI_ENABLED: 'false'
+          AI_ENABLED: 'false'
+          HOSTED_DEMO_EMAIL_ENABLED: 'false'
+          HOSTED_DEMO_UPLOADS_ENABLED: 'false'
+          HOSTED_DEMO_SCHEDULING_ENABLED: 'false'
+          MARKETS_COMMERCIAL_LICENSES_VERIFIED: 'false'
+          MARKETS_ALLOW_COINGECKO_NONCOMMERCIAL: 'false'
+          DB_CONNECTION: pgsql
+          DB_HOST: ${{ secrets.SUPABASE_POOLER_HOST }}
+          DB_PORT: '5432'
+          DB_DATABASE: ${{ vars.SUPABASE_DATABASE_NAME }}
+          DB_USERNAME: market_databank_app.${{ vars.SUPABASE_PROJECT_REF }}
+          DB_PASSWORD: ${{ secrets.MARKET_DATABANK_RUNTIME_DB_PASSWORD }}
+          DB_SSLMODE: verify-full
+          DB_SSLROOTCERT: ${{ runner.temp }}/supabase-root-ca.crt
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+          QUEUE_CONNECTION: sync
+          LOG_CHANNEL: stderr
+          GOLD_API_KEY: ${{ secrets.GOLD_API_KEY }}
+          DATA_GOV_IN_API_KEY: ${{ secrets.DATA_GOV_IN_API_KEY }}
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+          ALPHA_VANTAGE_API_KEY: ${{ secrets.ALPHA_VANTAGE_API_KEY }}
+          COINGECKO_DEMO_API_KEY: ${{ secrets.COINGECKO_DEMO_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$APP_KEY" || { echo 'Protected application key is missing.' >&2; exit 1; }
+          php artisan markets:sync --no-interaction
+          php artisan markets:sync-news --no-interaction

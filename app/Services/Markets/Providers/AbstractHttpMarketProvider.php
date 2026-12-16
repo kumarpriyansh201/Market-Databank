@@ -63,6 +63,8 @@ abstract class AbstractHttpMarketProvider implements MarketFeedProviderInterface
             'export_permitted' => (bool) ($spec['export_permitted'] ?? false),
             'attribution_text' => $spec['attribution_text'] ?? $this->providerKey(),
             'attribution_url' => $spec['attribution_url'] ?? null,
+            'license_url' => $spec['license_url'] ?? null,
+            'license_label' => $spec['license_label'] ?? null,
             'terms_summary' => $spec['terms_summary'] ?? null,
             'registration_url' => $spec['registration_url'] ?? null,
         ];

@@ -40,8 +40,19 @@ class MarketProvider extends Model
         return config("markets.providers.{$this->provider_key}", []);
     }
 
+    public function isEnabledForHostedDemo(): bool
+    {
+        return !config('hosted_demo.enabled')
+            || (config('hosted_demo.market_feeds_enabled', false)
+                && (bool) config("hosted_demo.providers.{$this->provider_key}", false));
+    }
+
     public function allowsPublicDisplay(): bool
     {
+        if (!$this->isEnabledForHostedDemo()) {
+            return false;
+        }
+
         $spec = $this->configSpec();
         if (!(bool) ($spec['public_display_permitted'] ?? false)) {
             return false;
@@ -52,6 +63,10 @@ class MarketProvider extends Model
 
     public function allowsAiTransmission(): bool
     {
+        if (!$this->isEnabledForHostedDemo()) {
+            return false;
+        }
+
         $spec = $this->configSpec();
         if (!(bool) ($spec['ai_transmission_permitted'] ?? false)) {
             return false;
@@ -62,6 +77,10 @@ class MarketProvider extends Model
 
     public function allowsExport(): bool
     {
+        if (!$this->isEnabledForHostedDemo()) {
+            return false;
+        }
+
         $spec = $this->configSpec();
         if (!$this->export_permitted || !(bool) ($spec['export_permitted'] ?? false)) {
             return false;
@@ -72,7 +91,7 @@ class MarketProvider extends Model
 
     public function allowsProductionSync(): bool
     {
-        if (config('hosted_demo.enabled') && !config('hosted_demo.market_feeds_enabled', false)) {
+        if (!$this->isEnabledForHostedDemo()) {
             return false;
         }
 

@@ -81,6 +81,14 @@ class SprintBRemediationTest extends TestCase
         $html = view('components.provider-attribution', compact('provider'))->render();
         $this->assertStringNotContainsString('href="javascript:', $html);
         $this->assertStringContainsString('Data provided by CoinGecko', $html);
+
+        config(['markets.providers.data_gov_in.license_url' => 'https://data.gov.in/Godl', 'markets.providers.data_gov_in.license_label' => 'Government Open Data License - India']);
+        $provider->provider_key = 'data_gov_in';
+        $provider->attribution_text = 'AGMARKNET source';
+        $provider->metadata = ['attribution_url' => 'https://data.gov.in/resource/current-daily-price-various-commodities-various-markets-mandi'];
+        $html = view('components.provider-attribution', compact('provider'))->render();
+        $this->assertStringContainsString('Government Open Data License - India', $html);
+        $this->assertStringContainsString('href="https://data.gov.in/Godl"', $html);
     }
 
     public function test_admin_can_edit_location_without_removing_associated_datasets(): void

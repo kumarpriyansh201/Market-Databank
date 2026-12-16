@@ -80,7 +80,7 @@
     <div class="page-header mb-0">
         <h1><i class="fas fa-robot text-primary me-2"></i>Market AI Research Assistant</h1>
         <p class="text-muted mb-0">
-            Grounded analysis in English, Hindi (हिन्दी), and Hinglish backed by live feeds, news, and RBAC-scoped dataset statistics.
+            English, Hindi (हिन्दी), and Hinglish research assistance using only the provider and data sources enabled by the server operator.
         </p>
     </div>
     <div class="d-flex gap-2 flex-wrap">
@@ -106,11 +106,26 @@
             <div>
                 <strong>AI Language Model Unavailable:</strong> {{ $availability['reason'] }}
                 <div class="small mt-1">
-                    No simulated AI output will be shown. Configure an API key in <code>.env</code> (see <code>MARKET_AI_PROVIDER_SETUP.md</code>) or ask an Administrator to review <a href="{{ auth()->user()->isAdmin() ? route('admin.ai') : '#' }}">AI Configuration</a>. You can still run deterministic Dataset Analysis below.
+                    No simulated AI output will be shown. AI availability is controlled by deployment configuration; a local <code>.env</code> file or administrator toggle cannot override a hosted-demo restriction. You can still run deterministic Dataset Analysis below.
                 </div>
             </div>
         </div>
     </div>
+@endif
+
+@if(config('hosted_demo.enabled') && config('ai.enabled') && !$hasAIPrivacyConsent)
+    <div class="alert alert-warning surface-card border-warning mb-4" role="alert">
+        <h2 class="h6">Before using hosted Gemini</h2>
+        <p class="small mb-2">This project is currently configured for Gemini's {{ config('ai.hosted_data_tier', 'unpaid') }} service. Unpaid prompts and responses may be used to improve Google products and may be reviewed by people. Do not submit sensitive, confidential, personal, account, or credential information. Hosted AI tools do not expose private contributor datasets or import batches. Gemini's API terms require users to be 18+ and prohibit services directed to or likely to be accessed by under-18s. Review the <a href="{{ route('privacy') }}">Privacy Notice</a> and <a href="https://aistudio.google.com/docs/terms" target="_blank" rel="noopener noreferrer">Gemini terms</a>.</p>
+        <form method="POST" action="{{ route('ai.consent.store') }}" class="d-grid gap-2">
+            @csrf
+            <label><input type="checkbox" name="accept_external_processing" value="1" required> I understand and consent to sending my prompt and permitted public market context to the configured AI provider.</label>
+            <label><input type="checkbox" name="confirm_age_18" value="1" required> I affirm that I am at least 18 years old.</label>
+            <button class="btn-primary-modern btn-sm" type="submit">Save consent</button>
+        </form>
+    </div>
+@elseif(config('hosted_demo.enabled') && config('ai.enabled') && $hasAIPrivacyConsent)
+    <div class="alert alert-light border small mb-4">AI external-processing consent is active. Never submit personal or confidential information. <form method="POST" action="{{ route('ai.consent.destroy') }}" class="d-inline">@csrf @method('DELETE')<button type="submit" class="btn btn-link btn-sm p-0 align-baseline">Revoke consent</button></form></div>
 @endif
 
 <div class="row g-4">
@@ -197,7 +212,7 @@
                     @if($activeConversation->messages->where('role', 'user')->isNotEmpty())
                         <form method="POST" action="{{ route('ai.messages.regenerate', $activeConversation) }}">
                             @csrf
-                            <button type="submit" class="btn btn-sm btn-outline-modern" {{ !$availability['available'] ? 'disabled' : '' }}>
+                            <button type="submit" class="btn btn-sm btn-outline-modern" {{ (!$availability['available'] || (config('hosted_demo.enabled') && config('ai.enabled') && !$hasAIPrivacyConsent)) ? 'disabled' : '' }}>
                                 <i class="fas fa-redo me-1"></i> Regenerate
                             </button>
                         </form>
@@ -295,7 +310,7 @@
                         <span class="small text-muted">
                             <span id="charCounter">0</span>/{{ $maxInputLength }} chars · Informational research only, not investment advice.
                         </span>
-                        <button id="aiSendButton" type="submit" class="btn-primary-modern btn-sm" {{ !$availability['available'] ? 'disabled' : '' }}>
+                        <button id="aiSendButton" type="submit" class="btn-primary-modern btn-sm" {{ (!$availability['available'] || (config('hosted_demo.enabled') && config('ai.enabled') && !$hasAIPrivacyConsent)) ? 'disabled' : '' }}>
                             <span id="aiSendLabel"><i class="fas fa-paper-plane me-1"></i> Send Message</span>
                             <span id="aiSendSpinner" class="d-none"><span class="spinner-border spinner-border-sm me-1"></span> Grounding...</span>
                         </button>
@@ -306,7 +321,7 @@
 
         <div class="alert alert-light surface-card small mb-0" style="border-left:3px solid #0d9488;">
             <i class="fas fa-shield-alt text-primary me-2"></i>
-            <strong>Safety & Grounding Policy:</strong> Assistant outputs rely strictly on authorized Market Databank tools and external feeds. Quotes may be delayed or end-of-day, missing assets are reported as unavailable, and responses never constitute personalized financial or trading advice.
+            <strong>Safety & Grounding Policy:</strong> If enabled, assistant outputs rely on authorized Market Databank tools and sources permitted for AI use. Disabled feeds remain unavailable, missing assets are not fabricated, and responses are informational—not personalized financial or trading advice.
         </div>
     </div>
 </div>

@@ -420,7 +420,8 @@ class MarketSyncService
      */
     public function syncNews(bool $force = false): array
     {
-        if (config('hosted_demo.enabled') && !config('hosted_demo.market_feeds_enabled', false)) {
+        if (config('hosted_demo.enabled') && (!config('hosted_demo.market_feeds_enabled', false)
+            || !config('hosted_demo.providers.rss_news', false))) {
             return [
                 'status' => 'disabled',
                 'inserted' => 0,

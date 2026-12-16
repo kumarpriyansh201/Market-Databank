@@ -62,11 +62,10 @@
                     <div class="small text-muted text-uppercase fw-semibold mb-1">Latest Observed Price</div>
                     @if(!$canViewQuote)
                         <div class="h5 text-warning fw-bold mb-1">
-                            {{ auth()->check() ? 'License Restricted in Production' : 'Authenticated Evaluation Only' }}
+                            {{ auth()->check() ? 'Production Restricted' : 'Quote Unavailable' }}
                         </div>
                         <p class="small text-muted mb-2">
-                            Provider licensing ({{ $provider?->name ?? 'free-tier API terms' }}) prohibits public display and multi-user redistribution.
-                            {{ auth()->check() ? 'Production evaluation requires an authorized commercial data license.' : 'Sign in only for local development/personal evaluation where permitted.' }}
+                            {{ $asset->quoteAccessMessage(auth()->user(), $asset->latestQuote) }}
                         </p>
                     @elseif($quote && $quote->price !== null)
                         <div class="display-6 fw-bold mb-1">{{ $asset->formatPrice($quote->price) }}</div>

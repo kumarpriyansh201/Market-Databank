@@ -6,6 +6,7 @@ use App\Models\AiConversation;
 use App\Models\ImportBatch;
 use App\Models\MarketData;
 use App\Services\Ai\AiProviderRegistry;
+use App\Services\Ai\AiExternalProcessingConsent;
 use App\Services\Ai\DatasetAnalysisService;
 use App\Services\Ai\MarketAiOrchestratorService;
 use App\Services\Ai\SafeMarkdownRenderer;
@@ -17,6 +18,7 @@ class AiAssistantController extends Controller
         private AiProviderRegistry $registry,
         private MarketAiOrchestratorService $orchestrator,
         private DatasetAnalysisService $datasetAnalysis,
+        private AiExternalProcessingConsent $consent,
     ) {
     }
 
@@ -261,6 +263,7 @@ class AiAssistantController extends Controller
             'conversations' => $conversations,
             'activeConversation' => $activeConversation,
             'availability' => $availability,
+            'hasAIPrivacyConsent' => $this->consent->hasAccepted($user),
             'authorizedDatasets' => $authorizedDatasets,
             'importBatches' => $importBatches,
             'suggestedQuestions' => $suggestedQuestions,

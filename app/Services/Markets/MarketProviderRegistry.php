@@ -7,6 +7,7 @@ use App\Services\Markets\Providers\AlphaVantageProvider;
 use App\Services\Markets\Providers\BinancePublicProvider;
 use App\Services\Markets\Providers\CoinGeckoProvider;
 use App\Services\Markets\Providers\DataGovInMandiProvider;
+use App\Services\Markets\Providers\EcbReferenceProvider;
 use App\Services\Markets\Providers\FinnhubProvider;
 use App\Services\Markets\Providers\FrankfurterProvider;
 use App\Services\Markets\Providers\GoldApiProvider;
@@ -26,6 +27,7 @@ class MarketProviderRegistry
         TwelveDataProvider $twelveData,
         AlphaVantageProvider $alphaVantage,
         DataGovInMandiProvider $dataGovIn,
+        EcbReferenceProvider $ecbReference,
     ) {
         foreach ([
             $frankfurter,
@@ -36,6 +38,7 @@ class MarketProviderRegistry
             $twelveData,
             $alphaVantage,
             $dataGovIn,
+            $ecbReference,
         ] as $provider) {
             $this->providers[$provider->providerKey()] = $provider;
         }

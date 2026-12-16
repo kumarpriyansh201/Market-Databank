@@ -47,19 +47,15 @@ class Phase3MarketsAndProvidersTest extends TestCase
                     '2026-12-10' => ['INR' => 92.7800],
                 ],
             ], 200),
-            'data-api.binance.vision/*' => Http::response([
-                'symbol' => 'BTCUSDT',
-                'lastPrice' => '46773.02',
-                'priceChange' => '-1654.96',
-                'priceChangePercent' => '-3.417',
-                'openPrice' => '48427.98',
-                'highPrice' => '48600.00',
-                'lowPrice' => '46500.00',
-                'prevClosePrice' => '48427.98',
-                'volume' => '18234.55',
-                'closeTime' => 1765459200000,
+            'api.gold-api.com/price/BTC' => Http::response([
+                'symbol' => 'BTC', 'name' => 'Bitcoin', 'currency' => 'USD', 'price' => 46773.02,
+                'updatedAt' => '2026-12-11T13:16:25Z',
             ], 200),
-            'api.gold-api.com/*' => Http::response([
+            'api.gold-api.com/price/ETH' => Http::response([
+                'symbol' => 'ETH', 'name' => 'Ethereum', 'currency' => 'USD', 'price' => 3700.50,
+                'updatedAt' => '2026-12-11T13:16:25Z',
+            ], 200),
+            'api.gold-api.com/price/XAU' => Http::response([
                 'symbol' => 'XAU',
                 'name' => 'Gold',
                 'currency' => 'USD',
@@ -70,7 +66,6 @@ class Phase3MarketsAndProvidersTest extends TestCase
 
         $sync = app(MarketSyncService::class);
         $sync->syncProvider('frankfurter', true);
-        $sync->syncProvider('binance_public', true);
         $sync->syncProvider('gold_api', true);
 
         $usdInr = MarketAsset::where('symbol', 'USD-INR')->with('latestQuote')->first();
@@ -82,11 +77,77 @@ class Phase3MarketsAndProvidersTest extends TestCase
         $btc = MarketAsset::where('symbol', 'BTC-USD')->with('latestQuote')->first();
         $this->assertEqualsWithDelta(46773.02, $btc->latestQuote->price, 0.01);
         $this->assertEquals('real_time', $btc->latestQuote->freshness_status);
+        $this->assertSame('gold_api', $btc->latestQuote->provider_key);
+        $this->assertSame('Gold-API Spot', $btc->latestQuote->source_name);
 
         $gold = MarketAsset::where('symbol', 'XAU-USD')->with('latestQuote')->first();
         $this->assertEqualsWithDelta(3721.65, $gold->latestQuote->price, 0.01);
         $this->assertNull($gold->latestQuote->percentage_change);
         $this->assertNull($gold->latestQuote->volume);
+    }
+
+    public function test_ecb_direct_eur_series_preserves_reported_observations_and_rejects_cross_rates(): void
+    {
+        $csv = "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\n"
+            . "EXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-12-14,1.1712\n"
+            . "EXR.D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2026-12-15,1.1734\n";
+        Http::fake(['data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A*' => Http::response($csv, 200)]);
+
+        $adapter = app(\App\Services\Markets\MarketProviderRegistry::class)->get('ecb_reference');
+        $this->assertNotNull($adapter);
+        $asset = new MarketAsset([
+            'symbol' => 'EUR-USD', 'provider_symbol' => 'EUR:USD', 'name' => 'Euro / US Dollar',
+            'category' => 'currency', 'currency' => 'USD', 'precision' => 4,
+        ]);
+        $quote = $adapter->fetchQuote('EUR-USD', 'USD', $asset);
+        $this->assertNotNull($quote);
+        $this->assertSame('ecb_reference', $quote->providerKey);
+        $this->assertSame('Source: ECB statistics', $quote->source);
+        $this->assertEqualsWithDelta(1.1734, $quote->price, 0.00001);
+        $this->assertNull($quote->percentageChange); // Do not derive a modified statistic.
+        $this->assertSame('2026-12-15', $quote->meta['reference_date']);
+        $history = $adapter->fetchHistory('EUR-USD', '1d', 2, $asset);
+        $this->assertCount(2, $history);
+        $this->assertSame(1.1734, $history[1]['close']);
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'EXR/D.USD.EUR.SP00.A')
+            && $request->hasHeader('Accept', 'text/csv'));
+
+        Http::assertSentCount(2);
+    }
+
+    public function test_ecb_adapter_does_not_synthesize_non_eur_cross_rates(): void
+    {
+        Http::fake();
+        $adapter = app(\App\Services\Markets\MarketProviderRegistry::class)->get('ecb_reference');
+        $this->assertNull($adapter->fetchQuote('USD-INR'));
+        $this->assertSame([], $adapter->fetchHistory('USD-INR'));
+        Http::assertNothingSent();
+    }
+
+    public function test_provider_migration_moves_bitcoin_and_ethereum_to_gold_api_without_deleting_quotes(): void
+    {
+        $btc = MarketAsset::where('symbol', 'BTC-USD')->firstOrFail();
+        $eth = MarketAsset::where('symbol', 'ETH-USD')->firstOrFail();
+        $btc->update(['provider_symbol' => 'BTCUSDT', 'exchange' => 'Binance / CoinGecko', 'primary_provider' => 'binance_public', 'fallback_provider' => 'coingecko']);
+        $eth->update(['provider_symbol' => 'ETHUSDT', 'exchange' => 'Binance / CoinGecko', 'primary_provider' => 'binance_public', 'fallback_provider' => 'coingecko']);
+
+        $existingQuote = ExternalMarketQuote::create([
+            'market_asset_id' => $btc->id,
+            'provider_key' => 'binance_public',
+            'price' => 45000.00,
+            'currency' => 'USD',
+            'source_name' => 'Previous provider observation',
+            'freshness_status' => 'stale',
+            'retrieved_at' => now()->subDay(),
+            'is_latest' => true,
+        ]);
+
+        $migration = require database_path('migrations/2026_12_16_090000_add_ecb_reference_market_provider.php');
+        $migration->up();
+
+        $this->assertDatabaseHas('market_assets', ['id' => $btc->id, 'provider_symbol' => 'BTC', 'primary_provider' => 'gold_api', 'fallback_provider' => null, 'exchange' => 'Gold-API Spot']);
+        $this->assertDatabaseHas('market_assets', ['id' => $eth->id, 'provider_symbol' => 'ETH', 'primary_provider' => 'gold_api', 'fallback_provider' => null, 'exchange' => 'Gold-API Spot']);
+        $this->assertDatabaseHas('external_market_quotes', ['id' => $existingQuote->id, 'provider_key' => 'binance_public', 'price' => 45000.00]);
     }
 
     public function test_api_failure_and_rate_limit_mark_existing_quote_stale_and_preserve_cache_safely(): void
@@ -103,6 +164,8 @@ class Phase3MarketsAndProvidersTest extends TestCase
             'retrieved_at' => now()->subMinutes(5),
             'is_latest' => true,
         ]);
+        // Keep the fixture focused on the one asset whose stale transition is asserted.
+        MarketAsset::query()->where('primary_provider', 'gold_api')->whereKeyNot($gold->id)->update(['is_active' => false]);
 
         Http::fake([
             'api.gold-api.com/*' => Http::response(['message' => 'Too Many Requests'], 429, ['Retry-After' => '60']),
@@ -323,7 +386,7 @@ XML;
         $this->getJson(route('markets.history', 'AAPL'))->assertForbidden();
         $this->get(route('markets.show', 'AAPL'))
             ->assertOk()
-            ->assertSee('Authenticated Evaluation Only')
+            ->assertSee('Sign in for permitted local evaluation')
             ->assertDontSee('$341.02');
 
         $tickerGuest = $this->getJson(route('markets.ticker-data'))->assertOk();
@@ -387,7 +450,7 @@ XML;
         // Public guests must NOT see Finnhub prices when public_display_permitted is false
         $this->get(route('markets.show', 'AAPL'))
             ->assertOk()
-            ->assertSee('Authenticated Evaluation Only')
+            ->assertSee('Sign in for permitted local evaluation')
             ->assertDontSee('$339.36');
 
         // Authenticated viewer CAN view evaluation quote, while CSV export remains blocked (403)
@@ -591,7 +654,7 @@ XML;
         // 2. Public guests must NOT see Alpha Vantage quotes (public_display_permitted = false)
         $this->get(route('markets.show', 'RELIANCE.BSE'))
             ->assertOk()
-            ->assertSee('Authenticated Evaluation Only')
+            ->assertSee('Sign in for permitted local evaluation')
             ->assertSee('Alpha Vantage Market & Commodities API')
             ->assertDontSee('Twelve Data Basic')
             ->assertDontSee('1,277.75');

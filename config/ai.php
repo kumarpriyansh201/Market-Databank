@@ -7,7 +7,8 @@ return [
     |--------------------------------------------------------------------------
     */
     'enabled' => (bool) env('AI_ENABLED', env('APP_ENV', 'local') !== 'production')
-        && (!(bool) env('HOSTED_DEMO_MODE', false) || (bool) env('HOSTED_DEMO_AI_ENABLED', false)),
+        && (!(bool) env('HOSTED_DEMO_MODE', false)
+            || ((bool) env('HOSTED_DEMO_AI_ENABLED', false) && (bool) env('HOSTED_DEMO_AI_ADULTS_ONLY', false))),
     'default_provider' => env('AI_PROVIDER', 'gemini'),
 
     /*
@@ -16,10 +17,13 @@ return [
     |--------------------------------------------------------------------------
     */
     'max_input_length' => (int) env('AI_MAX_INPUT_LENGTH', 1500),
-    'max_output_tokens' => (int) env('AI_MAX_OUTPUT_TOKENS', 1200),
+    'max_output_tokens' => (int) env('AI_MAX_OUTPUT_TOKENS', 800),
     'context_message_limit' => (int) env('AI_CONTEXT_MESSAGE_LIMIT', 12),
-    'rate_limit_per_minute' => (int) env('AI_RATE_LIMIT_PER_MINUTE', 10),
-    'daily_user_quota' => (int) env('AI_DAILY_USER_QUOTA', 50),
+    'rate_limit_per_minute' => (int) env('AI_RATE_LIMIT_PER_MINUTE', 5),
+    'daily_user_quota' => (int) env('AI_DAILY_USER_QUOTA', 20),
+    'global_rate_limit_per_minute' => (int) env('AI_GLOBAL_RATE_LIMIT_PER_MINUTE', 30),
+    'global_daily_quota' => (int) env('AI_GLOBAL_DAILY_QUOTA', 100),
+    'hosted_data_tier' => env('GEMINI_DATA_TIER', 'unpaid'),
     'max_tool_iterations' => 4,
     'retention_days' => (int) env('AI_RETENTION_DAYS', 90),
     'http_timeout_seconds' => (int) env('AI_HTTP_TIMEOUT', 30),

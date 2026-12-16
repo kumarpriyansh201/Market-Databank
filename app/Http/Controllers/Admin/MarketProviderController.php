@@ -26,9 +26,32 @@ class MarketProviderController extends Controller
             ->orderBy('name')
             ->get();
 
-        $capabilities = $this->registry->capabilitiesMatrix();
+        $providers->each(function (MarketProvider $provider): void {
+            $provider->hosted_gate_enabled = $provider->isEnabledForHostedDemo();
+            $provider->production_sync_permitted = $provider->allowsProductionSync();
+        });
 
-        return view('admin.providers', compact('providers', 'capabilities'));
+        $capabilities = $this->registry->capabilitiesMatrix();
+        $hostedFeatureGates = [
+            'Email delivery' => (bool) config('hosted_demo.email_enabled'),
+            'Private uploads' => (bool) config('hosted_demo.uploads_enabled'),
+            'AI assistant' => (bool) config('ai.enabled'),
+            'Market feed master' => (bool) config('hosted_demo.market_feeds_enabled'),
+            'Scheduled synchronization' => (bool) config('hosted_demo.scheduling_enabled'),
+            'Resend API transport ready' => config('mail.default') === 'resend'
+                && filled(config('services.resend.key'))
+                && filled(config('mail.from.address')),
+            'Private Supabase Storage ready' => app(\App\Services\SupabasePrivateStorage::class)->configured(),
+        ];
+
+        $providerGates = collect(config('hosted_demo.providers', []))
+            ->map(fn ($enabled, $key) => [
+                'key' => $key,
+                'enabled' => (bool) $enabled,
+                'provider' => $providers->firstWhere('provider_key', $key),
+            ])->values();
+
+        return view('admin.providers', compact('providers', 'capabilities', 'hostedFeatureGates', 'providerGates'));
     }
 
     public function toggle(Request $request, MarketProvider $provider)

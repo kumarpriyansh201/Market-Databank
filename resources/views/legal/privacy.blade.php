@@ -20,7 +20,7 @@
             <li><strong>Email and verification:</strong> the configured SMTP service may receive an email address and the message necessary to deliver verification, password-reset, password-setup, or explicitly enabled alert emails.</li>
             <li><strong>Sessions and cookies:</strong> Laravel uses session and CSRF-related cookies to maintain sign-in and protect forms. Session data and retention depend on the operator’s Laravel configuration.</li>
             <li><strong>Application activity:</strong> saved datasets, watchlists, price alerts, submitted datasets, approvals, reports, audit events and preferences are associated with accounts where the feature requires it.</li>
-            <li><strong>AI assistant:</strong> conversation and message records are stored by the application. When an AI request is made, the prompt and the relevant context assembled for that request may be sent to the AI provider configured by the operator (including Gemini or an enabled compatible provider). Do not submit secrets or sensitive personal information.</li>
+            <li><strong>AI assistant:</strong> conversation and message records are stored by the application. When an AI request is made, the prompt and relevant context may be sent to the AI provider configured by the operator. For Gemini API unpaid services, Google may use submitted content and responses to improve products, and human reviewers may process them; do not submit sensitive, confidential, or personal information. Paid Gemini API processing has different terms. The operator must disclose the selected provider and applicable processing before enabling AI.</li>
         </ul>
 
         <h2>External market and content providers</h2>

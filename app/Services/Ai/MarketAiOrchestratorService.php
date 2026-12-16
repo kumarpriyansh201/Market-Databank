@@ -7,7 +7,10 @@ use App\Models\AiConversation;
 use App\Models\AiMessage;
 use App\Models\AiProviderStatus;
 use App\Models\User;
+use App\Services\Ai\AiExternalProcessingConsent;
+use App\Services\Ai\AiSensitiveInputGuard;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Throwable;
 
 class MarketAiOrchestratorService
@@ -15,6 +18,8 @@ class MarketAiOrchestratorService
     public function __construct(
         private AiProviderRegistry $registry,
         private AiToolExecutor $toolExecutor,
+        private AiExternalProcessingConsent $consent,
+        private AiSensitiveInputGuard $sensitiveInputGuard,
     ) {
     }
 
@@ -33,6 +38,22 @@ class MarketAiOrchestratorService
                 'ok' => false,
                 'error' => "Prompt must be between 1 and {$maxLen} characters.",
                 'status_code' => 422,
+            ];
+        }
+
+        if ($this->sensitiveInputGuard->hasSensitiveMaterial($cleanPrompt)) {
+            return [
+                'ok' => false,
+                'error' => 'This message appears to contain personal or secret information and was not sent to the AI provider.',
+                'status_code' => 422,
+            ];
+        }
+
+        if (config('hosted_demo.enabled') && config('ai.enabled') && !$this->consent->hasAccepted($user)) {
+            return [
+                'ok' => false,
+                'error' => 'Explicit AI external-processing and age confirmation are required before using this hosted assistant.',
+                'status_code' => 403,
             ];
         }
 
@@ -58,6 +79,32 @@ class MarketAiOrchestratorService
                 'error' => "Daily AI request quota ({$dailyQuota} messages/day) reached. Please try again tomorrow.",
                 'status_code' => 429,
             ];
+        }
+
+        if ($persistUserMessage && config('hosted_demo.enabled')) {
+            $globalDailyQuota = max(1, (int) config('ai.global_daily_quota', 100));
+            $globalTodayCount = AiMessage::query()
+                ->where('role', 'user')
+                ->where('created_at', '>=', now()->startOfDay())
+                ->count();
+            if ($globalTodayCount >= $globalDailyQuota) {
+                return [
+                    'ok' => false,
+                    'error' => 'The hosted AI daily service quota has been reached. Please try again tomorrow.',
+                    'status_code' => 429,
+                ];
+            }
+
+            $globalRateLimit = max(1, (int) config('ai.global_rate_limit_per_minute', 30));
+            $globalRateKey = 'hosted-ai:global:' . now()->format('YmdHi');
+            if (RateLimiter::tooManyAttempts($globalRateKey, $globalRateLimit)) {
+                return [
+                    'ok' => false,
+                    'error' => 'The hosted AI service is temporarily busy. Please try again shortly.',
+                    'status_code' => 429,
+                ];
+            }
+            RateLimiter::hit($globalRateKey, 60);
         }
 
         $provider = $availability['provider'];
@@ -237,6 +284,10 @@ class MarketAiOrchestratorService
             ->where('ai_conversation_id', $conversation->id)
             ->whereIn('role', ['user', 'assistant'])
             ->where('is_error', false)
+            ->when(
+                config('hosted_demo.enabled') && ($consentedAt = $this->consent->acceptedAt($user)) !== null,
+                fn ($query) => $query->where('created_at', '>=', $consentedAt)
+            )
             ->orderByDesc('id')
             ->limit($limit)
             ->get()

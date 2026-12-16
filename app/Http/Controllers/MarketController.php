@@ -167,7 +167,8 @@ class MarketController extends Controller
                         'percentage_change' => $canView ? $q?->percentage_change : null,
                         'source' => $q?->source_name ?? $asset->primary_provider,
                         'freshness_status' => $canView ? ($q ? $q->resolvedFreshness() : 'unavailable') : 'restricted',
-                        'freshness_label' => $canView ? ($q ? $q->freshnessLabel() : 'Unavailable') : ($isAuthenticated ? 'License Restricted' : 'Sign in required'),
+                        'freshness_label' => $canView ? ($q ? $q->freshnessLabel() : 'Unavailable') : ($isAuthenticated ? 'Production Restricted' : 'Unavailable'),
+                        'availability_message' => $canView ? null : $asset->quoteAccessMessage($request->user(), $q),
                         'provider_timestamp' => $canView ? $q?->provider_timestamp?->diffForHumans() : null,
                         'retrieved_at' => $canView ? $q?->retrieved_at?->diffForHumans() : null,
                         'url' => route('markets.show', $asset->symbol),
@@ -337,7 +338,7 @@ class MarketController extends Controller
         if (!$asset->canViewQuoteForUser($request->user(), $asset->latestQuote)) {
             return response()->json([
                 'supported' => false,
-                'message' => 'Authentication required: provider license prohibits unauthenticated public display.',
+                'message' => $asset->quoteAccessMessage($request->user(), $asset->latestQuote),
                 'labels' => [],
                 'data' => [],
             ], 403);

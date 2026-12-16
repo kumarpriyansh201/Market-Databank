@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\UserNotification;
 use App\Services\AuditLogger;
 use App\Services\MarketDataSpreadsheetService;
+use App\Services\SupabasePrivateStorage;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -117,7 +118,7 @@ class ReportController extends Controller
             }
 
             $filename = $user->id . '_' . now()->timestamp . '_' . Str::uuid() . '.' . $file->getClientOriginalExtension();
-            $path = $file->storeAs('reports', $filename, 'local');
+            $path = $this->storeReportFile($file, 'reports/' . $filename);
 
             if (!$path) {
                 return back()->withErrors(['file' => 'Failed to upload file.'])->withInput();
@@ -165,6 +166,10 @@ class ReportController extends Controller
             return back()->withErrors(['file' => 'File is required.']);
         }
 
+        if (config('hosted_demo.enabled') && !config('hosted_demo.uploads_enabled', false)) {
+            return response()->view('errors.hosted-demo-feature', ['feature' => 'Persistent private file uploads'], 503);
+        }
+
         $file = $request->file('file');
 
         if (!in_array($file->getMimeType(), self::ALLOWED_MIMES, true)) {
@@ -175,7 +180,7 @@ class ReportController extends Controller
         $extension = strtolower($file->getClientOriginalExtension());
         $filename = $user->id . '_' . now()->timestamp . '_' . Str::uuid() . '.' . $extension;
 
-        $path = $file->storeAs('reports', $filename, 'local');
+        $path = $this->storeReportFile($file, 'reports/' . $filename);
 
         if (!$path) {
             return back()->withErrors(['file' => 'Failed to upload file.'])->withInput();
@@ -342,10 +347,7 @@ class ReportController extends Controller
 
         $resolved = $this->resolveReportStorage($report);
 
-        return Storage::disk($resolved['disk'])->download(
-            $resolved['path'],
-            $report->original_filename ?: basename($resolved['path'])
-        );
+        return $this->downloadStoredFile($resolved, $report->original_filename ?: basename($resolved['path']));
     }
 
     /**
@@ -381,6 +383,23 @@ class ReportController extends Controller
         $resolved = $this->resolveReportStorage($report);
         $disk = $resolved['disk'];
         $path = $resolved['path'];
+        if ($disk === 'supabase') {
+            $object = app(SupabasePrivateStorage::class)->retrieve($path);
+            abort_unless($object, 404, 'File not found');
+            $mimeType = $object['content_type'];
+
+            if (in_array($mimeType, ['image/jpeg', 'image/png', 'application/pdf'], true)) {
+                return response($object['body'], 200, [
+                    'Content-Type' => $mimeType,
+                    'Content-Disposition' => 'inline',
+                    'X-Content-Type-Options' => 'nosniff',
+                    'Cache-Control' => 'private, no-store',
+                ]);
+            }
+
+            return $this->downloadStoredFile($resolved, $report->original_filename ?: basename($path));
+        }
+
         $fullPath = Storage::disk($disk)->path($path);
         $mimeType = Storage::disk($disk)->mimeType($path) ?: 'application/octet-stream';
 
@@ -391,10 +410,7 @@ class ReportController extends Controller
             ]);
         }
 
-        return Storage::disk($disk)->download(
-            $path,
-            $report->original_filename ?: basename($path)
-        );
+        return $this->downloadStoredFile($resolved, $report->original_filename ?: basename($path));
     }
 
     public function download(Report $report)
@@ -408,8 +424,8 @@ class ReportController extends Controller
         $resolved = $this->resolveReportStorage($report);
         $report->increment('download_count');
 
-        return Storage::disk($resolved['disk'])->download(
-            $resolved['path'],
+        return $this->downloadStoredFile(
+            $resolved,
             $report->original_filename ?: basename($resolved['path'])
         );
     }
@@ -505,6 +521,10 @@ class ReportController extends Controller
             abort(404, 'File not found');
         }
 
+        if (str_starts_with($report->file_path, 'supabase://')) {
+            return ['disk' => 'supabase', 'path' => substr($report->file_path, strlen('supabase://'))];
+        }
+
         if (Storage::disk('local')->exists($report->file_path)) {
             return ['disk' => 'local', 'path' => $report->file_path];
         }
@@ -522,6 +542,12 @@ class ReportController extends Controller
             return;
         }
 
+        if (str_starts_with($filePath, 'supabase://')) {
+            app(SupabasePrivateStorage::class)->delete(substr($filePath, strlen('supabase://')));
+
+            return;
+        }
+
         if (Storage::disk('local')->exists($filePath)) {
             Storage::disk('local')->delete($filePath);
         }
@@ -529,5 +555,35 @@ class ReportController extends Controller
         if (Storage::disk('public')->exists($filePath)) {
             Storage::disk('public')->delete($filePath);
         }
+    }
+
+    private function storeReportFile(\Illuminate\Http\UploadedFile $file, string $path): ?string
+    {
+        if (config('hosted_demo.enabled')) {
+            if (!config('hosted_demo.uploads_enabled', false)) {
+                return null;
+            }
+
+            return app(SupabasePrivateStorage::class)->store($path, $file);
+        }
+
+        return $file->storeAs(dirname($path), basename($path), 'local');
+    }
+
+    private function downloadStoredFile(array $resolved, string $filename)
+    {
+        if ($resolved['disk'] !== 'supabase') {
+            return Storage::disk($resolved['disk'])->download($resolved['path'], $filename);
+        }
+
+        $object = app(SupabasePrivateStorage::class)->retrieve($resolved['path']);
+        abort_unless($object, 404, 'File not found');
+
+        return response($object['body'], 200, [
+            'Content-Type' => $object['content_type'],
+            'Content-Disposition' => 'attachment; filename="' . addcslashes(basename($filename), '"\\') . '"',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 }

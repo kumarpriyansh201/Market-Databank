@@ -41,8 +41,8 @@ class ProfileController extends Controller
             return response()->view('errors.hosted-demo-feature', ['feature' => 'Email delivery'], 503);
         }
 
-        if (config('hosted_demo.enabled') && $request->hasFile('avatar') && !config('hosted_demo.uploads_enabled', false)) {
-            return response()->view('errors.hosted-demo-feature', ['feature' => 'Persistent file uploads'], 503);
+        if (config('hosted_demo.enabled') && $request->hasFile('avatar') && !config('hosted_demo.profile_uploads_enabled', false)) {
+            return response()->view('errors.hosted-demo-feature', ['feature' => 'Profile image uploads'], 503);
         }
 
         if ($emailChanged) {

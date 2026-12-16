@@ -100,7 +100,7 @@ jobs:
           php artisan config:clear
           php artisan migrate --force --no-interaction
           php artisan migrate:status --no-ansi | tee /tmp/market-databank-migration-status.txt
-          test "$(grep -c 'Ran' /tmp/market-databank-migration-status.txt)" -eq 37
+          test "$(grep -c 'Ran' /tmp/market-databank-migration-status.txt)" -eq 38
       - name: Run complete feature and authentication suite on PostgreSQL
         env:
           DB_CONNECTION: pgsql
