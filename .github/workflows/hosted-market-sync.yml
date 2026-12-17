@@ -81,8 +81,14 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$PGPASSWORD" || { echo 'Runtime database password is missing.' >&2; exit 1; }
-          identity="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT current_user || '|' || current_database() || '|' || (SELECT ssl::text FROM pg_stat_ssl WHERE pid = pg_backend_pid())")"
-          test "$identity" = "market_databank_app|$EXPECTED_DATABASE|on" || { echo 'TLS runtime login or database identity did not match the protected target.' >&2; exit 1; }
+          identity="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT current_user || '|' || current_database()")"
+          test "$identity" = "market_databank_app|$EXPECTED_DATABASE" || { echo 'Runtime identity or database target did not match the protected target.' >&2; exit 1; }
+          # \conninfo reports the client-to-pooler TLS connection; pg_stat_ssl
+          # can describe the pooler's separate backend connection instead.
+          client_tls="$(psql -X -v ON_ERROR_STOP=1 -c '\conninfo' 2>/dev/null)" \
+            || { echo 'Could not verify the runtime PostgreSQL client TLS connection.' >&2; exit 1; }
+          printf '%s\n' "$client_tls" | grep -Eiq 'SSL Connection[[:space:]]*\|[[:space:]]*true|using SSL[[:space:]]+\(protocol:[[:space:]]*TLSv1\.[23]|SSL connection[[:space:]]+\(protocol:[[:space:]]*TLSv1\.[23]' \
+            || { echo 'Runtime PostgreSQL client did not report TLS; verify-full and certificate/hostname validation remain required.' >&2; exit 1; }
           unset PGPASSWORD
 
       - name: Run only explicitly enabled synchronization

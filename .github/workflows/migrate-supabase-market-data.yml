@@ -161,8 +161,10 @@ jobs:
           test "$identity" = "market_databank_app|$PGDATABASE" || { echo 'Runtime identity or target database verification failed.' >&2; exit 1; }
           client_tls="$(psql -X -v ON_ERROR_STOP=1 -c '\conninfo' 2>/dev/null)" \
             || { echo 'Could not verify the runtime PostgreSQL client TLS connection.' >&2; exit 1; }
-          printf '%s\n' "$client_tls" | grep -Eiq 'SSL Connection[[:space:]]+\|[[:space:]]+true' \
-            || { echo 'Runtime client connection is not TLS; verify-full remains required.' >&2; exit 1; }
+          # Match the client-side libpq output formats without consulting
+          # pg_stat_ssl, which may describe only the pooler-to-database leg.
+          printf '%s\n' "$client_tls" | grep -Eiq 'SSL Connection[[:space:]]*\|[[:space:]]*true|using SSL[[:space:]]+\(protocol:[[:space:]]*TLSv1\.[23]|SSL connection[[:space:]]+\(protocol:[[:space:]]*TLSv1\.[23]' \
+            || { echo 'Runtime PostgreSQL client did not report TLS; verify-full and certificate/hostname validation remain required.' >&2; exit 1; }
           create_privileges="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT (has_database_privilege('market_databank_app', current_database(), 'CREATE') OR has_schema_privilege('market_databank_app', 'public', 'CREATE'))::text")"
           test "$create_privileges" = 'false' || { echo 'Runtime role has unexpected schema-creation privilege.' >&2; exit 1; }
           mappings="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM public.market_assets WHERE (symbol IN ('EUR-USD','EUR-INR') AND primary_provider = 'ecb_reference') OR (symbol IN ('BTC-USD','ETH-USD') AND primary_provider = 'gold_api')")"
