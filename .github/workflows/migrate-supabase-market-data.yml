@@ -86,8 +86,12 @@ jobs:
           test "$identity" = "postgres|$EXPECTED_DATABASE" || { echo 'Privileged identity or database target verification failed.' >&2; exit 1; }
           client_tls="$(psql -X -v ON_ERROR_STOP=1 -c '\conninfo' 2>/dev/null)" \
             || { echo 'Could not verify the PostgreSQL client TLS connection.' >&2; exit 1; }
-          printf '%s\n' "$client_tls" | grep -Eiq 'SSL Connection[[:space:]]+\|[[:space:]]+true' \
-            || { echo 'Client connection is not TLS; verify-full remains required.' >&2; exit 1; }
+          # psql's \conninfo formatting differs across libpq versions: some emit
+          # a table row ("SSL Connection | true"), while others describe the
+          # client transport in prose. Accept only explicit TLS-enabled forms;
+          # PGSSLMODE=verify-full and the trusted CA above remain mandatory.
+          printf '%s\n' "$client_tls" | grep -Eiq 'SSL Connection[[:space:]]*\|[[:space:]]*true|using SSL[[:space:]]+\(protocol:[[:space:]]*TLSv1\.[23]|SSL connection[[:space:]]+\(protocol:[[:space:]]*TLSv1\.[23]' \
+            || { echo 'PostgreSQL client did not report TLS; verify-full and certificate/hostname validation remain required.' >&2; exit 1; }
           migration_rows="$(psql -X -A -t -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM public.migrations')"
           test "$migration_rows" = '37' || { echo 'Expected the previously verified 37-migration production baseline; refusing unexpected schema state.' >&2; exit 1; }
           target_applied="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM public.migrations WHERE migration = '2026_12_16_090000_add_ecb_reference_market_provider'")"
