@@ -19,6 +19,7 @@ use Database\Seeders\MarketCatalogueSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\RateLimiter;
 use Tests\TestCase;
@@ -398,10 +399,15 @@ XML;
         $this->actingAs($viewer)->get(route('markets.show', 'AAPL'))
             ->assertOk()
             ->assertSee('$341.02');
-        $this->actingAs($viewer)->getJson(route('markets.history', 'AAPL'))
-            ->assertOk()
-            ->assertJsonPath('supported', true)
-            ->assertJsonCount(2, 'labels');
+        Date::setTestNow('2026-12-12 12:00:00');
+        try {
+            $this->actingAs($viewer)->getJson(route('markets.history', 'AAPL'))
+                ->assertOk()
+                ->assertJsonPath('supported', true)
+                ->assertJsonCount(2, 'labels');
+        } finally {
+            Date::setTestNow();
+        }
         $this->actingAs($viewer)->get(route('markets.export', ['symbol' => 'AAPL', 'format' => 'csv']))
             ->assertForbidden();
     }
