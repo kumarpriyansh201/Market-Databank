@@ -82,8 +82,12 @@ jobs:
           EXPECTED_DATABASE: ${{ vars.SUPABASE_DATABASE_NAME }}
         run: |
           set -euo pipefail
-          identity="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT current_user || '|' || current_database() || '|' || (SELECT ssl::text FROM pg_stat_ssl WHERE pid = pg_backend_pid())")"
-          test "$identity" = "postgres|$EXPECTED_DATABASE|on" || { echo 'TLS, privileged identity, or database target verification failed.' >&2; exit 1; }
+          identity="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT current_user || '|' || current_database()")"
+          test "$identity" = "postgres|$EXPECTED_DATABASE" || { echo 'Privileged identity or database target verification failed.' >&2; exit 1; }
+          client_tls="$(psql -X -v ON_ERROR_STOP=1 -c '\conninfo' 2>/dev/null)" \
+            || { echo 'Could not verify the PostgreSQL client TLS connection.' >&2; exit 1; }
+          printf '%s\n' "$client_tls" | grep -Eiq 'SSL Connection[[:space:]]+\|[[:space:]]+true' \
+            || { echo 'Client connection is not TLS; verify-full remains required.' >&2; exit 1; }
           migration_rows="$(psql -X -A -t -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM public.migrations')"
           test "$migration_rows" = '37' || { echo 'Expected the previously verified 37-migration production baseline; refusing unexpected schema state.' >&2; exit 1; }
           target_applied="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM public.migrations WHERE migration = '2026_12_16_090000_add_ecb_reference_market_provider'")"
@@ -149,8 +153,12 @@ jobs:
           PGSSLROOTCERT: ${{ runner.temp }}/supabase-root-ca.crt
         run: |
           set -euo pipefail
-          identity="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT current_user || '|' || current_database() || '|' || (SELECT ssl::text FROM pg_stat_ssl WHERE pid = pg_backend_pid())")"
-          test "$identity" = "market_databank_app|$PGDATABASE|on" || { echo 'Runtime TLS login or target database verification failed.' >&2; exit 1; }
+          identity="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT current_user || '|' || current_database()")"
+          test "$identity" = "market_databank_app|$PGDATABASE" || { echo 'Runtime identity or target database verification failed.' >&2; exit 1; }
+          client_tls="$(psql -X -v ON_ERROR_STOP=1 -c '\conninfo' 2>/dev/null)" \
+            || { echo 'Could not verify the runtime PostgreSQL client TLS connection.' >&2; exit 1; }
+          printf '%s\n' "$client_tls" | grep -Eiq 'SSL Connection[[:space:]]+\|[[:space:]]+true' \
+            || { echo 'Runtime client connection is not TLS; verify-full remains required.' >&2; exit 1; }
           create_privileges="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT (has_database_privilege('market_databank_app', current_database(), 'CREATE') OR has_schema_privilege('market_databank_app', 'public', 'CREATE'))::text")"
           test "$create_privileges" = 'false' || { echo 'Runtime role has unexpected schema-creation privilege.' >&2; exit 1; }
           mappings="$(psql -X -A -t -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM public.market_assets WHERE (symbol IN ('EUR-USD','EUR-INR') AND primary_provider = 'ecb_reference') OR (symbol IN ('BTC-USD','ETH-USD') AND primary_provider = 'gold_api')")"
